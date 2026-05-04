@@ -41,27 +41,27 @@ function activate(context) {
   );
 
 
- /* // Auto-build on save
-  context.subscriptions.push(
-    vscode.workspace.onDidSaveTextDocument((doc) => {
-      console.log("auto Save", doc.fileName)
-      const root = selectedConfigRoot ?? getWorkspaceRoot();
-      if (!root) return;
-      const configPath = join(root, configFileName);
-      if (!fs.existsSync(configPath)) return;
-
-      if (doc.fileName.endsWith(configFileName) || /\.(js|css|html)$/.test(doc.fileName)) {
-        try {
-          const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-          build(root, config, appRoot);
-          // const outputPath = path.join(root, config.output || 'index.html');
-          // fs.writeFileSync(outputPath, html, 'utf8');
-        } catch (e) {
-          console.error(e);
-        }
-      }
-    })
-  );*/
+  /* // Auto-build on save
+   context.subscriptions.push(
+     vscode.workspace.onDidSaveTextDocument((doc) => {
+       console.log("auto Save", doc.fileName)
+       const root = selectedConfigRoot ?? getWorkspaceRoot();
+       if (!root) return;
+       const configPath = join(root, configFileName);
+       if (!fs.existsSync(configPath)) return;
+ 
+       if (doc.fileName.endsWith(configFileName) || /\.(js|css|html)$/.test(doc.fileName)) {
+         try {
+           const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+           build(root, config, appRoot);
+           // const outputPath = path.join(root, config.output || 'index.html');
+           // fs.writeFileSync(outputPath, html, 'utf8');
+         } catch (e) {
+           console.error(e);
+         }
+       }
+     })
+   );*/
 }
 
 function getWorkspaceRoot() {
@@ -86,7 +86,7 @@ function getNonce() {
 
 async function openEditor(context, configFileUrl) {
   console.log("open Editor", configFileUrl.fsPath)
-
+  const address = await startMonacoServer(context, db);
   const panel = vscode.window.createWebviewPanel(
     'assetLinkerEditor',
     'Assets Linker Editor',
@@ -97,7 +97,7 @@ async function openEditor(context, configFileUrl) {
       localResourceRoots: [vscode.Uri.file(context.extensionPath)]
     }
   );
-  const address = await startMonacoServer(context, db);
+
   console.log("running on", address);
   panel.webview.html = getHtml(panel.webview, context.extensionUri, address);
 
@@ -228,7 +228,7 @@ function getHtml(webview, extensionUri, address) {
   console.log("loading HTMl")
   const nonce = getNonce();
   const appSettings = {
-    monacoPath: db.useOnlineEditor ? "https://cdn.jsdelivr.net/npm/monaco-editor@latest/min/vs" : `${address.media}/monaco/min/vs`, //`${address.media}/monaco/min/vs`,
+    monacoPath: db.useOnlineEditor ? "https://cdn.jsdelivr.net/npm/monaco-editor@latest/min/vs" : `${address.media}/monaco`, //`${address.media}/monaco/min/vs`,
     themeKind: vscode.window.activeColorTheme.kind,
     media: address.media,
     base: address.base,
@@ -242,7 +242,7 @@ function getHtml(webview, extensionUri, address) {
        style-src ${webview.cspSource} ${address.base} 'unsafe-inline' https://cdn.jsdelivr.net https://*.vscode-cdn.net data: blob:;
        script-src 'nonce-${nonce}' 'unsafe-inline' ${webview.cspSource} ${address.base} https://cdn.jsdelivr.net https://*.vscode-cdn.net data: blob:;
        connect-src ${webview.cspSource} ${address.base} https:;
-       worker-src blob:;
+       worker-src ${webview.cspSource} ${address.base} https: blob:;
   " />
     `
   }
@@ -251,6 +251,7 @@ function getHtml(webview, extensionUri, address) {
 
   html = html
     .replace(/\"\{\{appSettings\}\}\"/gim, JSON.stringify(appSettings))
+    .replace(/\{\{monoUri\}\}/gim, db.useOnlineEditor ? "https://cdn.jsdelivr.net/npm/monaco-editor@latest/min/vs/loader.js" : `${appSettings.monacoPath}/main.bundle.js`)
 
   html = html.replace(/\{\{(.*?)\}\}/g, (full, u) => {
     let p = "";

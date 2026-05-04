@@ -29,16 +29,13 @@
         }
         applyTheme(window.appSettings.themeKind);
 
-        window.require = {
+        /*window.require = {
             paths: {
                 vs: window.appSettings.monacoPath
             }
-        };
+        };*/
 
     </script>
-
-
-    <link rel="stylesheet" href="{{editor/editor.main.css}}" />
     <link rel="stylesheet" href="{{..app_styles.css}}" />
 </head>
 
@@ -95,9 +92,8 @@
             </div>
         </div>
     </div>
-    <script nonce="{{nonce}}" src="{{loader.js}}"></script>
+    <script nonce="{{nonce}}" src="{{monoUri}}"></script>
     <script nonce="{{nonce}}" src="{{..app_js.js}}"></script>
-
 </body>
 
 </html>

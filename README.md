@@ -111,7 +111,7 @@ each assets group could containes `keys`. those `keys` could be refer to in `js,
 
  // in css you could use var(--AssetsLinkEditor-keys-settings)
  // in js you could use AssetsLinkEditor.keys.settings
-  // in html you could use var(--AssetsLinkEditor-keys-settings) in style tags or AssetsLinkEditor.keys.settings in script tags and --AssetsLinkEditor-keys-settings in html tags
+  // in html you could use var(--AssetsLinkEditor-keys-settings) or --AssetsLinkEditor-keys-settings in style tags or AssetsLinkEditor.keys.settings in script tags and --AssetsLinkEditor-keys-settings in html tags
 // get method below could handle assigning data to those keys.
 // when you open editor, you could edit those keys there.
 }
@@ -230,13 +230,22 @@ export const get = data.get;
 
 ## `get`
 
-incase you want to pass/replace data in the js, css ot html, you could use `get` method
+incase you want to pass/replace keys in the js, css ot html, you could use `get` method
 
 if you look above at section prop `keys`.
 ```js
-// so if we have --AssetsLinkEditor-keys-settings somewhere 
+// so if we have --AssetsLinkEditor-keys-settings somewhere in html or css
+// or AssetsLinkEditor.keys.settings in js or <script>
 
-let html = get("indexHtml", "settings:data",...);
-// now the result will be data
+let html = get("indexHtml", ["settings","data"],["name", "alen"],...);
+// now the result will be data and name = alen
 
+```
+
+## `keyBuilder`
+
+for better controll use this method instead of get to pass/replace keys in you files
+
+```js
+keyBuilder("indexHtml").key("settings", "data").key("name", "alen").get();
 ```

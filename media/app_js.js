@@ -433,8 +433,9 @@ function validateTabHasChange(id) {
 function loadMonaco() {
     return new Promise((resolve) => {
 
-        if (window.monaco) return resolve();
+        if (window.monaco || !window.appSettings.db.useOnlineEditor) return resolve();
         try {
+
             require.config({
                 paths: {
                     vs: window.appSettings.monacoPath
@@ -468,18 +469,18 @@ async function getEditor(id, lang) {
 
 
 
-        const editor = monaco.editor.create(container, {
+        const editor = window.monaco.editor.create(container, {
             value: "",
             language: lang || "javascript",
             theme: window.appSettings.themeKind === 1 ? "vs" : "vs-dark",
             automaticLayout: true
         });
-        monaco.languages.typescript.javascriptDefaults.setEagerModelSync(true);
-        monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({
+        window.monaco.languages.typescript.javascriptDefaults.setEagerModelSync(true);
+        window.monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({
             noSemanticValidation: false,
             noSyntaxValidation: false
         });
-        monaco.languages.html.htmlDefaults.setOptions({
+        window.monaco.languages.html.htmlDefaults.setOptions({
             format: true,
             suggest: {
                 html5: true
@@ -490,7 +491,7 @@ async function getEditor(id, lang) {
         })
 
 
-        monaco.languages.typescript.javascriptDefaults.setEagerModelSync(true);
+        window.monaco.languages.typescript.javascriptDefaults.setEagerModelSync(true);
         log("added editor, id", id, "lang:", lang)
 
         let disposables = [];
@@ -501,7 +502,7 @@ async function getEditor(id, lang) {
                 editor.addAction({
                     id: "my-copy",
                     label: "My Copy",
-                    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyC],
+                    keybindings: [window.monaco.KeyMod.CtrlCmd | window.monaco.KeyCode.KeyC],
                     run: () => {
                         document.execCommand("copy");
                     }
@@ -511,7 +512,7 @@ async function getEditor(id, lang) {
                 editor.addAction({
                     id: "my-paste",
                     label: "My paste",
-                    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyV],
+                    keybindings: [window.monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyV],
                     run: async () => {
                         const text = await navigator.clipboard.readText();
                         const selection = editors[activeTab].getSelection();
@@ -533,7 +534,7 @@ async function getEditor(id, lang) {
                 editor.addAction({
                     id: "my-cut",
                     label: "My cut",
-                    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyX],
+                    keybindings: [window.monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyX],
                     run: () => {
                         if (editors[activeTab].hasTextFocus())
                             editors[activeTab].trigger('keyboard', 'editor.action.clipboardCutAction', null);
@@ -864,7 +865,7 @@ window.addEventListener('keydown', (e) => {
     }
 });
 
-document.addEventListener("DOMContentLoaded", () => {
+window.addEventListener("load", () => {
 
     vscode.postMessage({ type: 'config' });
     window.__initialized = true;
@@ -884,5 +885,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     });
 
+    // console.warn("monca", window.monaco);
 
 });
