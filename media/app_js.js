@@ -38,22 +38,52 @@ function buildTree(props, root) {
     return tree;
 }
 
-function treeToTs(obj, indent = 2, hasKey = true) {
+function treeToTs(obj, indent = 2, hasKey = true, isFirst = true) {
     const pad = " ".repeat(indent);
-    //log("tree", obj)
-
-    return `${hasKey ? "{\n" : ""}${Object.entries(obj)
+    return `${hasKey && isFirst != true ? "{\n" : ""}${Object.entries(obj)
         .map(([key, value]) => {
             if (typeof value === "object") {
                 if (key.toString().trim().length <= 0)
-                    return `${treeToTs(value, indent, false)}`;
-                return `${pad}${getKey(key)}: ${treeToTs(value, indent + 2)};`;
+                    return `${treeToTs(value, indent, false, false)}`;
+                let d = `${pad}${getKey(key)}: ${treeToTs(value, indent + 2, true, false)};`;
+                return d;
             }
 
             return `${pad}${getKey(key)}:${value};`;
         })
-        .join("\n")}\n${" ".repeat(indent - 2)}${hasKey ? "}" : ""}`;
+        .join("\n")}\n${" ".repeat(indent - 2)}${hasKey && isFirst != true ? "}" : ""}`;
 }
+
+function fileLoader(asset, globalVar) {
+    let g = config.find(x => x.groupId == asset.groupId);
+    let loader = {
+        js: `${globalVar}.loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`,
+        ts: `loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`
+    };
+    return loader;
+}
+
+function fileLoaderProps(asset, globalVar, type) {
+    let g = config.find(x => x.groupId == asset.groupId);
+    let d = [{
+        label: `--${globalVar}-loadFiles()`,
+        kind: monaco.languages.CompletionItemKind.Variable,
+        insertText: `--${globalVar}-loadFiles(`,
+        loader: true
+    }]
+    d.push(...g.assets.filter(x => x.ext == type && x.id !== asset.id).map(x => {
+        return {
+            label: `--${globalVar}-${type}File-${x.name}`,
+            kind: monaco.languages.CompletionItemKind.Variable,
+            insertText: `--${globalVar}-${type}File-${x.name}`
+        }
+    }));
+
+    return d;
+
+}
+
+
 
 function clearLibs() {
     while (externalKLib.length > 0)
@@ -62,12 +92,17 @@ function clearLibs() {
 
 const assignAssetKeys = (idOrAsset, content) => {
     let asset = typeof idOrAsset != "object" ? assetById(idOrAsset) : idOrAsset;
-
     clearLibs();
     let globalVar = config.find(x => x.groupId == asset.groupId).globalVar.trim().replace(/ /g, "_");
     function buildCssVars(content) {
         const data = content;
-        const props = [];
+        const props = [{
+            label: `--${globalVar}-base64(url|file)`,
+            insertText: `--${globalVar}-base64(`, // 👈 better UX
+            documentation: `fileAssets: ${globalVar}-base64(url|file)`,
+            kind: monaco.languages.CompletionItemKind.Variable,
+            jsKey: `${globalVar}.base64(`
+        }];
 
         function walk(obj, prefix, jsPrefix) {
             if (typeof obj !== "object" || obj === null) {
@@ -86,8 +121,6 @@ const assignAssetKeys = (idOrAsset, content) => {
                 const value = obj[key];
                 const next = prefix ? `${prefix}-${key}` : key;
                 const jsNext = jsPrefix ? `${jsPrefix}.${key}` : key;
-
-
                 if (typeof value === "object" && value !== null) {
                     walk(value, next, jsNext);
                 } else {
@@ -101,17 +134,22 @@ const assignAssetKeys = (idOrAsset, content) => {
                 }
             }
         }
-
         data.forEach(x => walk(x))
 
         return props;
     }
+    const _fileLoader = fileLoader(asset, globalVar);
+    const _cssLoader = fileLoaderProps(asset, globalVar, "css");
+    const _htmlLoader = fileLoaderProps(asset, globalVar, "html");
     const props = buildCssVars(content);
-    //log(props)
+    // log("css Loader", _cssLoader)
     const jsContent = `
-declare const ${globalVar}: ${treeToTs(buildTree(props, globalVar), 4)};`;
+    declare const ${globalVar}: {
+        ${treeToTs(buildTree(props, globalVar), 4)}
+        ${_fileLoader.ts};
+    }`;
     if (asset.ext == "js") {
-        //  log(jsContent)
+        // log(jsContent)
         externalKLib.push(monaco.languages.typescript.javascriptDefaults.addExtraLib(jsContent, `fileKey${asset.id}s.d.ts`))
     }
 
@@ -131,7 +169,22 @@ declare const ${globalVar}: ${treeToTs(buildTree(props, globalVar), 4)};`;
 
 
     if (asset.ext == "css" || asset.ext == "html") {
-
+        function isInsideCssBlock(model, position, type) {
+            try {
+                if (!type)
+                    type = "{,}";
+                else type = "-loadFiles(,)"
+                const text = model.getValue();
+                const offset = model.getOffsetAt(position);
+                const before = text.slice(0, offset);
+                const lastOpen = before.lastIndexOf(type.split(",")[0]);
+                const lastClose = before.lastIndexOf(type.split(",")[1]);
+                return lastOpen > lastClose;
+            } catch (e) {
+                error("isInsideCssBlock", e)
+                return false;
+            }
+        }
         const provider = {
             triggerCharacters: ["-", '"', "'", "(", ".", "{", "}", globalVar[0] + globalVar[1]],
 
@@ -151,17 +204,25 @@ declare const ${globalVar}: ${treeToTs(buildTree(props, globalVar), 4)};`;
 
                     const insideStyle =
                         lang === "html" && getType(model, position, "style");
-                    //   console.log("insideScript", insideScript, "insideStyle", insideStyle)
-                    // 🚫 block JS
+
+                    let cssFileLoader = insideScript || _cssLoader.find(x => x.loader = true);
+                    let htmlFileLoader = insideScript || _htmlLoader.find(x => x.loader = true);
+                    let insideCssBlock = insideScript || isInsideCssBlock(model, position);
+                    let insideFileLoader = insideScript || isInsideCssBlock(model, position, true);
+                    let insideCssBlockLoader = insideScript || (!insideCssBlock && insideFileLoader);
+
                     if (insideScript) {
-                        const text = textUntilPosition;
                         let item = {
                             suggestions: [
                                 ...props.map(p => ({
                                     label: p.jsKey,
                                     kind: monaco.languages.CompletionItemKind.Property,
                                     insertText: p.jsKey
-                                }))
+                                })), {
+                                    label: _fileLoader.js,
+                                    kind: monaco.languages.CompletionItemKind.Method,
+                                    insertText: "loadFiles("
+                                }
                             ]
                         }
                         return item;
@@ -172,10 +233,10 @@ declare const ${globalVar}: ${treeToTs(buildTree(props, globalVar), 4)};`;
                     // =========================
                     if (lang === "css") {
                         return {
-                            suggestions: props.map(p => ({
+                            suggestions: [...(insideCssBlockLoader || !insideCssBlock ? [] : props), ...(!insideCssBlock ? (insideCssBlockLoader ? _cssLoader.filter(x => !x.loader) : [cssFileLoader]) : [])].map(p => ({
                                 label: p.label,
-                                kind: monaco.languages.CompletionItemKind.Variable,
-                                insertText: p.label
+                                kind: p.kind ?? monaco.languages.CompletionItemKind.Variable,
+                                insertText: p.insertText
                             }))
                         };
                     }
@@ -184,6 +245,7 @@ declare const ${globalVar}: ${treeToTs(buildTree(props, globalVar), 4)};`;
                     // HTML FILE
                     // =========================
                     if (lang === "html") {
+
                         const isCssContext =
                             insideStyle || textUntilPosition.includes("var(");
 
@@ -194,10 +256,14 @@ declare const ${globalVar}: ${treeToTs(buildTree(props, globalVar), 4)};`;
                           }*/
 
                         return {
-                            suggestions: props.map(p => ({
+                            suggestions: [
+                                ...(insideCssBlockLoader || (!insideCssBlock && insideStyle) ? [] : props),
+                                ...(!insideCssBlock && insideStyle ? (insideCssBlockLoader ? _cssLoader.filter(x => !x.loader) : [cssFileLoader]) : []),
+                                ...(!insideStyle ? (insideFileLoader ? _htmlLoader.filter(x => !x.loader) : [htmlFileLoader]) : []),
+                            ].map(p => ({
                                 label: p.label,
-                                kind: monaco.languages.CompletionItemKind.Variable,
-                                insertText: p.label,
+                                kind: p.kind ?? monaco.languages.CompletionItemKind.Variable,
+                                insertText: p.insertText,
                                 documentation: "asset variable"
                             }))
                         };

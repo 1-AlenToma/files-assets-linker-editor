@@ -3,9 +3,9 @@ const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const { startMonacoServer, editorMinifier } = require("./monacoServer");
-const { minify, getAssets, beautify, pathId, join, build, joinUrl, cleanConfig, configFileName } = require("./methods");
+const { minify, getAssets, beautify, pathId, build, cleanConfig, configFileName } = require("./methods");
 const { DataBase } = require("./dataBase");
-
+const { join, joinUrl } = require("./pathsHandler")
 
 var selectedConfigRoot = undefined;
 var appRoot = "";

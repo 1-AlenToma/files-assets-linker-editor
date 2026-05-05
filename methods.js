@@ -5,41 +5,12 @@ const fs = require('fs');
 const path = require('path');
 const beautifyLib = require("js-beautify");
 const vscode = require('vscode');
-var CleanCSS = require('clean-css');
+const CleanCSS = require('clean-css');
+const { join, joinUrl } = require("./pathsHandler")
+const { toBase64 } = require("./image");
 
 const configFileName = "file-assets-linker.json";
 
-function join(...args) {
-    let paths = [];
-
-    for (let arg of args) {
-
-        if (path.isAbsolute(arg)) {
-            paths = [arg]; // reset
-        } else {
-            paths.push(arg);
-        }
-    }
-
-    return path.join(...paths);
-}
-
-const joinUrl = (base, ...args) => {
-    try {
-        args.forEach(x => {
-            if (!base.endsWith("/"))
-                base += "/";
-            if (x.startsWith("/"))
-                x = x.substring(0, x.length - 1);
-            base += x;
-        })
-
-        return base;
-    } catch (e) {
-        console.error(e, "value:", base, "args:", ...args);
-        throw e;
-    }
-}
 
 function ensureDir(filePath) {
     const dir = path.dirname(filePath);
@@ -59,19 +30,15 @@ function beautify(type, content, options = {}) {
         case "js":
         case "javascript":
             return beautifyLib.js(content, defaultOptions);
-
         case "html":
             return beautifyLib.html(content, defaultOptions);
-
         case "css":
             return beautifyLib.css(content, defaultOptions);
-
         case "json":
             return beautifyLib.js(content, {
                 ...defaultOptions,
                 brace_style: "expand"
             });
-
         default:
             throw new Error(`Unsupported beautify type: ${type}`);
     }
@@ -215,8 +182,9 @@ const getAssets = (root) => {
                 asset.dirName = path.dirname(fullPath);
                 asset.cleanName = path.parse(fullPath).name;
                 asset.id = asset.id ?? pathId(asset.path);
-                asset.ext = path.parse(fullPath).ext.replace(".", "").trim();
+                asset.ext = (asset.type ?? path.parse(fullPath).ext).replace(".", "").trim().toLowerCase();
                 asset.groupId = c.groupId;
+                asset.name = asset.name ?? asset.cleanName;
             }
         }
         if (changed)
@@ -226,6 +194,21 @@ const getAssets = (root) => {
         console.error(e);
         throw e;
     }
+}
+
+async function replaceAsync(str, reg, asyncFn) {
+    const matches = [];
+    str.replace(reg, (...args) => {
+        matches.push(args);
+        return args[0];
+    });
+
+    const replacements = await Promise.all(
+        matches.map(args => asyncFn(...args))
+    );
+
+    let i = 0;
+    return str.replace(reg, () => replacements[i++]);
 }
 
 function append(...args) {
@@ -246,6 +229,8 @@ async function build(root, config, appRoot) {
         console.log("building data", root)
         const getJs = await minify("js", (fs.readFileSync(join(appRoot, "builderAssets", "get.js"), "utf8")));
         const csBuilder = await minify("js", (fs.readFileSync(join(appRoot, "builderAssets", "build.js"), "utf8")));
+        const compressorJs = fs.readFileSync(join(appRoot, "builderAssets", "compressor.js"), "utf8");
+        const clsCompressor = new Function(`${compressorJs}; return Compressor;`)();
         const files = {};
         for (let c of config) {
             for (const asset of c.assets || []) {
@@ -256,20 +241,100 @@ async function build(root, config, appRoot) {
                     let output = asset.output ?? c.output;
                     const format = (asset.output ? (asset.format ?? c.format ?? "esm") : c.format ?? "esm").toLowerCase();
                     const minifyCode = asset.minify != undefined ? asset.minify : c.minify ?? true;
-                    let content = '';
-                    try {
-                        content = fs.readFileSync(fullPath, 'utf8');
-                    } catch (e) { console.warn("Failed to read:", fullPath, e.message); }
-
+                    const compress = asset.compress != undefined ? asset.compress : c.compress ?? false;
+                    const readFile = (fp) => {
+                        try {
+                            return fs.readFileSync(fp, 'utf8');
+                        } catch (e) { console.error("Failed to read:", fullPath, e.message); }
+                        return "";
+                    }
+                    let content = readFile(fullPath);
                     let type = asset.type ?? path.parse(fullPath).ext.slice(1);
                     let name = asset.name ?? path.parse(fullPath).name.replace(/[^a-zA-Z0-9]/g, "");
+
+
+                    const checkLoadFiles = (fileContent) => {
+                        try {
+
+
+                            let reg = new RegExp(`${c.globalVar}\\.loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
+                            fileContent = fileContent.replace(reg, (_, files) => {
+                                let parsed = JSON.parse(`[${files}]`);
+                                let fContent = "";
+
+                                for (let file of parsed) {
+                                    let _as = c.assets.find(x => x.name == file);
+                                    if (_as) {
+                                        let jsFile = `\n${readFile(join(root, _as.path))}\n`;
+                                        jsFile = checkLoadFiles(jsFile);
+                                        fContent += jsFile;
+                                    } else {
+                                        console.warn("Asset not found:", file);
+                                    }
+                                }
+
+                                return `\n${fContent}\n`;
+                            });
+
+                            let reg1 = new RegExp(`\\-\\-${c.globalVar}\\-loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
+                            fileContent = fileContent.replace(reg1, (_, files) => {
+                                files = files.split(",").map(x => `"${x.split("-").reverse()[0]}"`).join(",")
+                                console.log("found Files", files);
+                                let parsed = JSON.parse(`[${files}]`);
+                                let fContent = "";
+
+                                for (let file of parsed) {
+                                    let _as = c.assets.find(x => x.name == file);
+                                    if (_as) {
+                                        let jsFile = `\n${readFile(join(root, _as.path))}\n`;
+                                        jsFile = checkLoadFiles(jsFile);
+                                        fContent += jsFile;
+                                    } else {
+                                        console.warn("Asset not found:", file);
+                                    }
+                                }
+
+                                return `\n${fContent}\n`;
+                            });
+                        } catch (e) {
+                            console.error("Error loading files in", name, e);
+                            throw e;
+                        }
+
+                        return fileContent;
+                    }
+
+                    const base64Check = async (fileContent) => {
+                        for (let reg of [
+                            new RegExp(`\\-\\-${c.globalVar}\\-base64\\((.*?)\\)\\s*\\;?`, "gi"),
+                            new RegExp(`${c.globalVar}\\.base64\\((.*?)\\)\\s*\\;?`, "gi")
+                        ]) {
+                            fileContent = await replaceAsync(fileContent, reg, async (_, files) => {
+                                try {
+                                    let parsed = files.replace(/[\"\'\`]/g, "");
+                                    return await toBase64(parsed, root);
+                                } catch (e) {
+                                    console.warn(files, "Could not be parsed to base64", e);
+                                }
+                            });
+                        }
+
+                        return fileContent;
+                    }
+
+
+                    content = checkLoadFiles(content);
+                    content = await base64Check(content);
                     content = minifyCode ? await minify(type, content) : content;
+                    if (compress)
+                        content = new clsCompressor(content).compress();
                     if (!files[output])
                         files[output] = {
                             ___format: format,
                             ___indent: c.indent,
                             ___keys: c.keys,
-                            ___globalVar: c.globalVar
+                            ___globalVar: c.globalVar,
+                            ___compress: compress
                         }
                     files[output][name] = {
                         content
@@ -307,6 +372,7 @@ async function build(root, config, appRoot) {
                 let indent = item.___indent;
                 let ___keysUsed = item.___keys;
                 let globalVar = item.___globalVar;
+                let compress = item.___compress;
 
                 const externalData = { ___keysUsed }
                 const outputPath = join(root, p);
@@ -316,7 +382,7 @@ async function build(root, config, appRoot) {
                 delete item.___indent;
                 delete item.___keys;
                 delete item.___globalVar;
-
+                delete item.___compress;
 
                 let data = `
                 /** 
@@ -327,7 +393,16 @@ async function build(root, config, appRoot) {
 
                 let jsGetter = "";
                 let _any = format != "commonjs" ? "as any" : "";
-                data += csBuilder;
+                data += `${csBuilder}
+                /**
+                ** Enable the file compressor by setting 'compress = true' in 'file-assets-linker.json'.
+                ** 
+                ** This avoids the need for 'JSON.stringify' when handling JS, CSS, and HTML files.
+                **
+                ** Compressed files are encrypted and not human-readable. Their contents can only
+                ** be accessed through the 'keyBuilder' or 'get' methods described below.
+                */`.replace(/^\s+/gm, '') + "\n";
+                data += `${await minify("js", compressorJs)}\n`;
                 if (isTs) {
                     let systemKeys = "type FileKeyMap = {"
                     for (let key in item) {
@@ -370,7 +445,7 @@ async function build(root, config, appRoot) {
                     , `(file`,
                     isTs ? ":T)" : ")",
                     " => new Builder(file)",
-                    isTs ? "as any as IBuilder<T>" : ""
+                    isTs ? " as any as IBuilder<T>" : ""
                 )
                 data += `\nconst data = ${JSON.stringify(item, undefined, indent)};`;
                 data = data.replace(/"##JSGetterFunction"/g, () => jsGetter);
@@ -420,8 +495,6 @@ module.exports = {
     getAssets,
     beautify,
     pathId,
-    join,
-    joinUrl,
     build,
     cleanConfig,
     configFileName

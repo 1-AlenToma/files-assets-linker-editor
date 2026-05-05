@@ -85,6 +85,14 @@ Path to the generated file.
 "minify": false // default:true
 ```
 
+## `compress`
+
+This avoids the need for `JSON.stringify` when handling JS, CSS, and HTML files.
+
+```json
+"compress": true // default:false
+```
+
 ## `json indent`
 
 ``` json
@@ -249,3 +257,59 @@ for better controll use this method instead of get to pass/replace keys in you f
 ```js
 keyBuilder("indexHtml").key("settings", "data").key("name", "alen").get();
 ```
+
+## File Referenses/Join
+
+You could join/boundle two files. and this is done inside the file it self, eg as for example `import and export`
+
+for `css` and `html` you have `--AssetsLinkEditor-loadFiles(--AssetsLinkEditor-cssFile-bookCss)` and `--AssetsLinkEditor-loadFiles(--AssetsLinkEditor-htmlFile-bookCss)`
+
+for `js` you have ` AssetsLinkEditor.loadFiles("bookJs", "systemJs")`;
+
+### example
+```html
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=10.0, user-scalable=yes" />
+  <style class="custom">
+    body {
+      background: var(--AssetsLinkEditor-keys-backgroundColor);
+    }
+
+    --AssetsLinkEditor-loadFiles(--AssetsLinkEditor-cssFile-bookCss)
+  </style>
+  <link type="text/css" rel="stylesheet" href="--AssetsLinkEditor-keys-address/novelCss" />
+  <link type="text/css" rel="stylesheet" href="--AssetsLinkEditor-keys-address/novelFonts/--AssetsLinkEditor-keys-fontName" />
+  <script src="--AssetsLinkEditor-keys-address/novelScript"></script>
+  <script>
+    // add files
+    AssetsLinkEditor.loadFiles("bookJs")
+  </script>
+</head>
+
+<body class="--AssetsLinkEditor-keys-novelType" imageaddress="--AssetsLinkEditor-keys-address/images">
+--AssetsLinkEditor-loadFiles(--AssetsLinkEditor-cssFile-bookHtml)
+</body>
+
+</html>
+
+```
+
+## Embedded images
+
+For adding images as base64, you could use `--AssetsLinkEditor-base64()` or `AssetsLinkEditor.base64()`
+
+### Example 
+
+```html
+<img src="--AssetsLinkEditor-base64(https://forum.cogsci.nl/uploads/886/65KXQK97PG23.png)" />
+<img src="--AssetsLinkEditor-base64(../images/myimage.png)" />
+```
+
+
+## useOnlineEditor
+
+The boundled editor files are to many and to big to load fast. if you have access to internet I would suggest using the online cdn version
+as it load very fast. the loader load fast even in the boundled version, but the language packs eh `css, ts, js ,html` takes more times to load sadly

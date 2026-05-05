@@ -29,9 +29,20 @@ function get(fileKey, ...keyValues) {
         }
 
         let item = data[fileKey];
-        if (item && typeof item == "object")
+        if (item && typeof item == "object") {
             item = item.content;
-        if (!item)
+            if (!item)
+                return item;
+            if (new Compressor(item).isCompressed(item))
+                data[fileKey].content = item = new Compressor(item).deCompress();
+        } else {
+            if (!item)
+                return item;
+            if (new Compressor(item).isCompressed(item))
+                data[fileKey] = item = new Compressor(item).deCompress();
+        }
+
+        if (keyValues.length <= 0)
             return item;
         const es = "(\\\\)?"
         let items = [];
@@ -67,8 +78,6 @@ function get(fileKey, ...keyValues) {
                 `${globalVar}\\.keys\\.(${safeKey})`,
                 "gi"
             );
-
-
 
             item = item
                 .replace(reg0, value)
