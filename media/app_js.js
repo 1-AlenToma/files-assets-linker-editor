@@ -57,8 +57,14 @@ function treeToTs(obj, indent = 2, hasKey = true, isFirst = true) {
 function fileLoader(asset, globalVar) {
     let g = config.find(x => x.groupId == asset.groupId);
     let loader = {
-        js: `${globalVar}.loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`,
-        ts: `loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`
+        js: [
+            ["loadFiles(", `${globalVar}.loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`],
+            ["funMaps(", `${globalVar}.funMaps:(...funcNames) => void`]
+        ],
+        ts: [
+            `loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`,
+            `funcMaps:(...funcNames:string[]) => void`
+        ],
     };
     return loader;
 }
@@ -146,7 +152,7 @@ const assignAssetKeys = (idOrAsset, content) => {
     const jsContent = `
     declare const ${globalVar}: {
         ${treeToTs(buildTree(props, globalVar), 4)}
-        ${_fileLoader.ts};
+        ${_fileLoader.ts.join(";\n")}
     }`;
     if (asset.ext == "js") {
         // log(jsContent)
@@ -218,11 +224,11 @@ const assignAssetKeys = (idOrAsset, content) => {
                                     label: p.jsKey,
                                     kind: monaco.languages.CompletionItemKind.Property,
                                     insertText: p.jsKey
-                                })), {
-                                    label: _fileLoader.js,
+                                })), ..._fileLoader.js.map(x => ({
+                                    label: x[1],
                                     kind: monaco.languages.CompletionItemKind.Method,
-                                    insertText: "loadFiles("
-                                }
+                                    insertText: x[0]
+                                }))
                             ]
                         }
                         return item;

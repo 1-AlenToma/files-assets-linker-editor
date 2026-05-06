@@ -4,10 +4,21 @@ function get(fileKey, ...keyValues) {
             return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         }
 
+        function toJson(value) {
+            try {
+                if (typeof value == "object" && value)
+                    return JSON.stringify(value);
+                return value;
+            } catch (e) {
+                console.warn(e);
+                return value;
+            }
+        }
+
         function isJson(value) {
             try {
-                if (!value) return false;
-                const trimmed = value.trim();
+                if (!value || typeof value !== "string") return false;
+                const trimmed = value.toString().trim();
                 if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false;
                 JSON.parse(trimmed);
                 return true;
@@ -18,13 +29,13 @@ function get(fileKey, ...keyValues) {
 
         function normalizeValue(value) {
             if (isJson(value)) return value;
+            if (value != undefined && value != null) {
+                const lower = value.toString().toLowerCase();
 
-            const lower = value.toLowerCase();
+                if (["true", "false", "null"].includes(lower)) return lower;
 
-            if (["true", "false", "null"].includes(lower)) return lower;
-
-            if (!isNaN(value) && value.trim() !== "") return value;
-
+                if (!isNaN(value) && value.trim() !== "") return value;
+            }
             return JSON.stringify(value);
         }
 
@@ -48,7 +59,7 @@ function get(fileKey, ...keyValues) {
         let items = [];
         for (let keyValue of keyValues) {
             const key = keyValue[0];
-            const value = keyValue[1];
+            const value = toJson(keyValue[1]);
             const safeKey = escapeRegex(key);
             const cssSafeKey = escapeRegex(key.replace(/\./g, "-"));
             items.push({ key, safeKey, cssSafeKey, value, verValue: normalizeValue(value) });

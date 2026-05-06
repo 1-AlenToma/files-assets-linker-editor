@@ -223,6 +223,126 @@ function displayName(key) {
     return key[0].toUpperCase() + key.slice(1);
 }
 
+
+
+
+let processContent = async (asset, c, root) => {
+    const fullPath = join(root, asset.path);
+    const cleanRegexp = asset.cleanRegexp ?? c.cleanRegexp;
+    let funcs = [];
+    const readFile = (fp) => {
+        try {
+            return fs.readFileSync(fp, 'utf8');
+        } catch (e) { console.error("Failed to read:", fullPath, e.message); }
+        return "";
+    }
+    let content = readFile(fullPath);
+    const checkLoadFiles = async (fileContent) => {
+        try {
+            let reg = new RegExp(`${c.globalVar}\\.loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
+            fileContent = await replaceAsync(fileContent, reg, async (_, files) => {
+                let parsed = JSON.parse(`[${files}]`);
+                let fContent = "";
+
+                for (let file of parsed) {
+                    let _as = c.assets.find(x => x.name == file);
+                    if (_as) {
+                        let jsFile = `\n${(await processContent(_as, c, root)).content}\n`;
+                        //jsFile = checkLoadFiles(jsFile);
+                        fContent += `${jsFile}`;
+                    } else {
+                        console.warn("Asset not found:", file);
+                    }
+                }
+
+                return `\n${fContent}\n`;
+            });
+
+            let reg1 = new RegExp(`\\-\\-${c.globalVar}\\-loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
+            fileContent = await replaceAsync(fileContent, reg1, async (_, files) => {
+                files = files.split(",").map(x => `"${x.split("-").reverse()[0]}"`).join(",")
+                console.log("found Files", files);
+                let parsed = JSON.parse(`[${files}]`);
+                let fContent = "";
+
+                for (let file of parsed) {
+                    let _as = c.assets.find(x => x.name == file);
+                    if (_as) {
+                        let jsFile = `\n${(await processContent(_as, c, root)).content}\n`;
+                        //jsFile = checkLoadFiles(jsFile);
+                        fContent += jsFile;
+                    } else {
+                        console.warn("Asset not found:", file);
+                    }
+                }
+
+                return `\n${fContent}\n`;
+            });
+        } catch (e) {
+            console.error("Error loading files in", asset.path, e);
+            throw e;
+        }
+
+        return fileContent;
+    }
+
+    const base64Check = async (fileContent) => {
+        for (let reg of [
+            new RegExp(`\\-\\-${c.globalVar}\\-base64\\((.*?)\\)\\s*\\;?`, "gi"),
+            new RegExp(`${c.globalVar}\\.base64\\((.*?)\\)\\s*\\;?`, "gi")
+        ]) {
+            fileContent = await replaceAsync(fileContent, reg, async (_, files) => {
+                try {
+                    let parsed = files.replace(/[\"\'\`]/g, "");
+                    return await toBase64(parsed, root);
+                } catch (e) {
+                    console.warn(files, "Could not be parsed to base64", e);
+                }
+            });
+        }
+
+        return fileContent;
+    }
+
+    const checkFuncMapping = (fileContent) => {
+        let reg = new RegExp(`${c.globalVar}\\.funcMaps\\((.*?)\\)\\s*\\;?`, "gi");
+        fileContent = fileContent.replace(reg, (_, files) => {
+            let parsed = JSON.parse(`[${files}]`);
+            funcs.push(...parsed.filter(x => x != undefined && x.length > 0));
+            return "";
+        });
+        if (funcs.length == 0)
+            funcs.push("");
+        return fileContent;
+    }
+
+    const cleanFile = (fileContent) => {
+        if (!cleanRegexp)
+            return fileContent;
+        try {
+
+            let reg = new Function(`return ${cleanRegexp}`)();
+            console.log("found regexp trying to execute it", reg, "for asset", asset.name)
+            if (reg != null && reg != undefined) {
+                fileContent = fileContent.replace(reg, () => "");
+                console.log("regexp executed");
+            }
+        } catch (e) {
+            console.error("cleanRegexp Error");
+            throw e;
+        }
+
+        return fileContent;
+    }
+
+    content = await checkLoadFiles(content);
+    content = await base64Check(content);
+    content = checkFuncMapping(content);
+    content = cleanFile(content);
+    return { content, funcs };
+}
+
+
 async function build(root, config, appRoot) {
     try {
 
@@ -231,6 +351,7 @@ async function build(root, config, appRoot) {
         const csBuilder = await minify("js", (fs.readFileSync(join(appRoot, "builderAssets", "build.js"), "utf8")));
         const compressorJs = fs.readFileSync(join(appRoot, "builderAssets", "compressor.js"), "utf8");
         const clsCompressor = new Function(`${compressorJs}; return Compressor;`)();
+        const clsFuncMapper = await minify("js", (fs.readFileSync(join(appRoot, "builderAssets", "FuncMapper.js"), "utf8")));
         const files = {};
         for (let c of config) {
             for (const asset of c.assets || []) {
@@ -242,102 +363,29 @@ async function build(root, config, appRoot) {
                     const format = (asset.output ? (asset.format ?? c.format ?? "esm") : c.format ?? "esm").toLowerCase();
                     const minifyCode = asset.minify != undefined ? asset.minify : c.minify ?? true;
                     const compress = asset.compress != undefined ? asset.compress : c.compress ?? false;
-                    const readFile = (fp) => {
-                        try {
-                            return fs.readFileSync(fp, 'utf8');
-                        } catch (e) { console.error("Failed to read:", fullPath, e.message); }
-                        return "";
-                    }
-                    let content = readFile(fullPath);
+                    const cleanRegexp = asset.cleanRegexp ?? c.cleanRegexp;
+                    if (asset.inbuild === false)
+                        continue;
+
                     let type = asset.type ?? path.parse(fullPath).ext.slice(1);
                     let name = asset.name ?? path.parse(fullPath).name.replace(/[^a-zA-Z0-9]/g, "");
 
+                    let { content, funcs } = await processContent(asset, c, root);
 
-                    const checkLoadFiles = (fileContent) => {
-                        try {
-
-
-                            let reg = new RegExp(`${c.globalVar}\\.loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
-                            fileContent = fileContent.replace(reg, (_, files) => {
-                                let parsed = JSON.parse(`[${files}]`);
-                                let fContent = "";
-
-                                for (let file of parsed) {
-                                    let _as = c.assets.find(x => x.name == file);
-                                    if (_as) {
-                                        let jsFile = `\n${readFile(join(root, _as.path))}\n`;
-                                        jsFile = checkLoadFiles(jsFile);
-                                        fContent += jsFile;
-                                    } else {
-                                        console.warn("Asset not found:", file);
-                                    }
-                                }
-
-                                return `\n${fContent}\n`;
-                            });
-
-                            let reg1 = new RegExp(`\\-\\-${c.globalVar}\\-loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
-                            fileContent = fileContent.replace(reg1, (_, files) => {
-                                files = files.split(",").map(x => `"${x.split("-").reverse()[0]}"`).join(",")
-                                console.log("found Files", files);
-                                let parsed = JSON.parse(`[${files}]`);
-                                let fContent = "";
-
-                                for (let file of parsed) {
-                                    let _as = c.assets.find(x => x.name == file);
-                                    if (_as) {
-                                        let jsFile = `\n${readFile(join(root, _as.path))}\n`;
-                                        jsFile = checkLoadFiles(jsFile);
-                                        fContent += jsFile;
-                                    } else {
-                                        console.warn("Asset not found:", file);
-                                    }
-                                }
-
-                                return `\n${fContent}\n`;
-                            });
-                        } catch (e) {
-                            console.error("Error loading files in", name, e);
-                            throw e;
-                        }
-
-                        return fileContent;
-                    }
-
-                    const base64Check = async (fileContent) => {
-                        for (let reg of [
-                            new RegExp(`\\-\\-${c.globalVar}\\-base64\\((.*?)\\)\\s*\\;?`, "gi"),
-                            new RegExp(`${c.globalVar}\\.base64\\((.*?)\\)\\s*\\;?`, "gi")
-                        ]) {
-                            fileContent = await replaceAsync(fileContent, reg, async (_, files) => {
-                                try {
-                                    let parsed = files.replace(/[\"\'\`]/g, "");
-                                    return await toBase64(parsed, root);
-                                } catch (e) {
-                                    console.warn(files, "Could not be parsed to base64", e);
-                                }
-                            });
-                        }
-
-                        return fileContent;
-                    }
-
-
-                    content = checkLoadFiles(content);
-                    content = await base64Check(content);
                     content = minifyCode ? await minify(type, content) : content;
                     if (compress)
                         content = new clsCompressor(content).compress();
                     if (!files[output])
                         files[output] = {
-                            ___format: format,
                             ___indent: c.indent,
                             ___keys: c.keys,
                             ___globalVar: c.globalVar,
-                            ___compress: compress
+                            ___format: format,
                         }
                     files[output][name] = {
-                        content
+                        content: content,
+                        ___funcs: funcs,
+
                     }
                 } catch (e) {
                     throw `Error on asset:${e.toString()} for file:${fullPath}`;
@@ -346,10 +394,7 @@ async function build(root, config, appRoot) {
 
             let findKeys = (content, globalVar, keys) => {
                 let sortedKeys = keys.sort((a, b) => b.length - a.length).map(x => escapeRegex(x));
-                let reg = new RegExp(
-                    `${globalVar}[.-]keys[.-](${sortedKeys.join("|")})`,
-                    "gi"
-                );
+                let reg = new RegExp(`${globalVar}[.-]keys[.-](${sortedKeys.join("|")})`, "gi");
                 let m = undefined;
                 let keysFound = [];
                 while ((m = reg.exec(content)) !== null) {
@@ -367,22 +412,29 @@ async function build(root, config, appRoot) {
 
             for (let p in files) {
                 let item = files[p];
+
                 let format = item.___format;
                 let minifyCode = item.___minifyCode;
                 let indent = item.___indent;
                 let ___keysUsed = item.___keys;
                 let globalVar = item.___globalVar;
                 let compress = item.___compress;
+                let filesSettings = {};
+                for (let key in item) {
+                    filesSettings[key] = {
+                        funcs: item[key]["___funcs"]
+                    }
+
+                    delete item[key]["___funcs"];
+                }
 
                 const externalData = { ___keysUsed }
                 const outputPath = join(root, p);
                 const isTs = format != "commonjs" && outputPath.endsWith("ts");
                 delete item.___format;
-                delete item.___minifyCode;
                 delete item.___indent;
                 delete item.___keys;
                 delete item.___globalVar;
-                delete item.___compress;
 
                 let data = `
                 /** 
@@ -402,33 +454,41 @@ async function build(root, config, appRoot) {
                 ** Compressed files are encrypted and not human-readable. Their contents can only
                 ** be accessed through the 'keyBuilder' or 'get' methods described below.
                 */`.replace(/^\s+/gm, '') + "\n";
+
                 data += `${await minify("js", compressorJs)}\n`;
+                data += `${clsFuncMapper}\n`;
                 if (isTs) {
                     let systemKeys = "type FileKeyMap = {"
                     for (let key in item) {
+                        let funcs = filesSettings[key].funcs;
                         let value = item[key];
                         let typeName = `I${displayName(key)}`;
                         let fileKeys = findKeys(value.content, globalVar, ___keysUsed);
-                        data += append(`\ntype ${typeName} = ${fileKeys.map(x => `"${x}"`).join("|")};`);
+                        data += append(`\ntype ${typeName} = {keys: ${fileKeys.map(x => `"${x}"`).join("|")};`);
+                        data += append(`mappedMethods:${funcs?.map(x => `"${x}"`).join("|") ?? ""};`, "}");
                         systemKeys += `${key}:${typeName};`;
                     }
                     systemKeys += "}";
-                    data += append("\n", systemKeys += "\n")
+                    data += append("\n", systemKeys += "\n");
+
                     data += append(
                         `const ___keysUsed = `,
                         JSON.stringify(___keysUsed, undefined, indent),
                         " as const;",
                         `\ntype IFileNames = ${Object.keys(item).map(x => `"${x}"`).join("|")};`,
                         `\ntype IGetter = <T extends IFileNames>(fileKey:T,`,
-                        `...keyValues:[key: FileKeyMap[T], value: string][]) => string;`
+                        `...keyValues:[key: FileKeyMap[T]["keys"], value: any][]) => string;`
                     )
                     data += append(`\ntype IBuilder<T extends IFileNames> = {`,
-                        `key:(key:FileKeyMap[T], value: string) => IBuilder<T>;`,
+                        `key:(key:FileKeyMap[T]["keys"], value: any) => IBuilder<T>;`,
                         `get:()=> string;`,
                         "}"
                     );
+                    data += append(`\ntype IServiceView = {injectJavaScript:(js:string) => void; }`)
+                    data += append("\ntype BuilderFn = <T extends IFileNames>(fileKey: T) => IBuilder<T>;");
+                    data += append(`\ntype IFuncMapper<T extends IFileNames> = { exec:(method:FileKeyMap[T]["mappedMethods"]  | string & {}, ...args:any[]) => IFuncMapper<T>; execWithTimer:(method:FileKeyMap[T]["mappedMethods"]  | string & {}, ...args:any[]) => IFuncMapper<T>; clearTimer:() => IFuncMapper<T>; script:(js:string) => IFuncMapper<T>; }`)
+                    data += append(`\ntype IFuncMapperFn = <T extends IFileNames>(service: IServiceView)=> IFuncMapper<T>;`)
 
-                    data += append("\ntype BuilderFn =<T extends IFileNames>(fileKey: T) => IBuilder<T>;")
                 } else {
                     data += append(
                         `const ___keysUsed = `,
@@ -440,16 +500,26 @@ async function build(root, config, appRoot) {
                 jsGetter += getJs;
                 item.get = "##JSGetterFunction";
                 item.keyBuilder = "##JSGetterBuilder";
+                item.funcMapper = "##JSfuncMapper";
                 let builderFn = append(
                     isTs ? "<T extends IFileNames>" : ""
                     , `(file`,
                     isTs ? ":T)" : ")",
                     " => new Builder(file)",
-                    isTs ? " as any as IBuilder<T>" : ""
+                    isTs ? " as IBuilder<T>" : ""
                 )
+
+                let funcMapperFn = append(
+                    isTs ? "<T extends IFileNames>" : ""
+                    , `(service`,
+                    isTs ? ":IServiceView)" : ")",
+                    " => new FuncMapper(service)",
+                    isTs ? " as IFuncMapper<T>" : ""
+                );
                 data += `\nconst data = ${JSON.stringify(item, undefined, indent)};`;
                 data = data.replace(/"##JSGetterFunction"/g, () => jsGetter);
                 data = data.replace(/"##JSGetterBuilder"/g, () => builderFn);
+                data = data.replace(/"##JSfuncMapper"/g, () => funcMapperFn);
                 if (format != "commonjs")
                     data += "\nexport default data;";
                 else data += "\nmodule.exports = data;";
@@ -464,6 +534,9 @@ async function build(root, config, appRoot) {
                         if (k == "keyBuilder") {
                             v = `(file)=> data.${k}${subKey}(file);`;
                             data += `\nconst ${k}${(isTs) ? ": BuilderFn" : ""} = ${v}`;
+                        } else if (k == "funcMapper") {
+                            v = `(service)=> data.${k}${subKey}(service);`;
+                            data += `\nconst ${k}${(isTs) ? ": IFuncMapperFn" : ""} = ${v}`;
                         } else
                             data += `\nconst ${k} = ${v}`;
                     externalData[k] = true;
@@ -474,6 +547,9 @@ async function build(root, config, appRoot) {
                     format != "commonjs" ? "\n}" : ""
                 )
 
+                if (isTs) {
+                    data += append(`\n\nexport type \n{\nIFileNames,\nIServiceView,\nFileKeyMap,\nIGetter,\nIBuilder,\nBuilderFn,\nIFuncMapper,\nIFuncMapperFn\n}\n`);
+                }
                 console.log("writing to", outputPath);
                 ensureDir(outputPath);
                 fs.writeFileSync(outputPath, data, 'utf8');

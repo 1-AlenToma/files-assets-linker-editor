@@ -308,6 +308,43 @@ For adding images as base64, you could use `--AssetsLinkEditor-base64()` or `Ass
 <img src="--AssetsLinkEditor-base64(../images/myimage.png)" />
 ```
 
+## funcMapper
+
+This method(helper) is usefull when using webview, in your js files you could mapp function to be transfered to the .ts file as type.
+
+So you could keep tracks of which methods exist in which js file.
+
+```js
+// on top of the js file, systemJs file
+AssetsLinkEditor.funcMaps("loadSettings", "window.test", "window.timerJs");
+function loadSettings(data){
+
+}
+
+// now after build, in .ts file. offcourse the file have to be injected into the webview before triggering this
+funcMapper<"systemJs">(webview).exec("loadSettings", {user:...});
+// you could also do something like this,as long as the args is empty
+ funcMapper(webView.current).exec("window.timerJs(()=> window.checkProtection(), 20, true)");
+```
+
+## `inbuild` 
+
+Somtimes you would want to use a file in other js but not inc in the finel build.
+You could set this to false on asset, to execlude it from the final build.
+Note that is file is used by `--AssetsLinkEditor-loadFiles` it will be inc in that file. 
+
+## cleanRegexp
+
+You could remove some unwanted strings from the file by assigning this.
+
+```json
+  {
+                "name": "bookJs",
+                "path": "../WebAssets/book.js",
+                "cleanRegexp": "/\\bexport \\b/gi"
+  }
+
+```
 
 ## useOnlineEditor
 

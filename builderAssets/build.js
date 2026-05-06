@@ -1,8 +1,8 @@
 class Builder {
-    keyValues = [];
-    file = "";
+    #keyValues = [];
+    #file = "";
     constructor(file) {
-        this.file = file;
+        this.#file = file;
     }
 
     key(key, value) {
@@ -11,11 +11,11 @@ class Builder {
             || key.trim().length == 0
             || value == undefined || value == null)
             throw "key or value cannot be null";
-        this.keyValues.push([key, value]);
+        this.#keyValues.push([key, value]);
         return this;
     }
 
     get() {
-        return data.get(this.file, ...this.keyValues);
+        return data.get(this.#file, ...this.#keyValues);
     }
 }
