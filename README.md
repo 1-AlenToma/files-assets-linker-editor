@@ -329,9 +329,9 @@ funcMapper<"systemJs">(webview).exec("loadSettings", {user:...});
 
 ## `inbuild` 
 
-Somtimes you would want to use a file in other js but not inc in the finel build.
+Somtimes you would want to use a file in other js but not inc it in the finel build.
 You could set this to false on asset, to execlude it from the final build.
-Note that is file is used by `--AssetsLinkEditor-loadFiles` it will be inc in that file. 
+Note that if that file is used by `--AssetsLinkEditor-loadFiles` it will be inc in that file. 
 
 ## cleanRegexp
 
@@ -348,5 +348,5 @@ You could remove some unwanted strings from the file by assigning this.
 
 ## useOnlineEditor
 
-The boundled editor files are to many and to big to load fast. if you have access to internet I would suggest using the online cdn version
-as it load very fast. the loader load fast even in the boundled version, but the language packs eh `css, ts, js ,html` takes more times to load sadly
+The boundled editor files are to many and to big to load fast. if you have access to internet I would suggest using the online `cdn` version
+as it load very fast. the `editor` load fast even in the boundled version, but the language packs eg `css, ts, js ,html` takes more times to load sadly
