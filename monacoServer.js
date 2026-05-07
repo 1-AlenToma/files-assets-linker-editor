@@ -203,8 +203,8 @@ function startMonacoServer(context, db) {
                     db.saveChanges();
 
                     // IMPORTANT: prevent timeouts on large files
-                    server.keepAliveTimeout = 120000;
-                    server.headersTimeout = 125000;
+                    server.keepAliveTimeout = 300000;
+                    server.headersTimeout = 300000;
                     server.timeout = 0;
                     server.maxHeadersCount = 0;
 

@@ -8,6 +8,8 @@ let tabs = {};
 let activeTab = null;
 let pastActiveTabs = [];
 let externalKLib = [];
+let previewTextAreaId = "filePreview";
+let previewDialog;
 
 let getKey = (key) => {
     if (/[^A-Za-z0-9]/g.test(key))
@@ -307,65 +309,86 @@ const checkKeys = (groupId, keys) => {
 }
 
 
-const alertMsg = {
-    value: document.querySelector(".alert-d"),
-    blur: document.querySelector(".blur"),
-    init: () => {
-        alertMsg.value.querySelector("div:first-child .close").addEventListener("click", () => {
-            alertMsg.hide();
-        })
-        return alertMsg;
-    },
-    size: ({ w, h }) => {
-        if (w != undefined)
-            alertMsg.value.style.width = w;
-        if (h != undefined)
-            alertMsg.value.style.height = h;
+const dialog = () => {
+    const alertMsg = {
+        onHide: undefined,
+        pre: () => {
+            if (alertMsg.value)
+                return alertMsg;
+            let zIndex = 100 + $(".blur").length;
+            let blur = $("<div />", { "class": "blur" }).css({ zIndex: zIndex });
+            let div = $("<div />", { "class": "dialog alert-d" }).css({ zIndex: zIndex + 1 }).html(`<div><p></p><a class="close">x</a></div><div></div>`);
+            alertMsg.value = div;
+            alertMsg.blur = blur;
+            $("body").append(blur, div);
+            div.find("div:first-child .close").click(() => {
+                alertMsg.hide();
+            });
+            return alertMsg;
+        },
+        value: undefined,
+        blur: undefined,
+        size: ({ w, h }) => {
+            if (w != undefined)
+                alertMsg.value.css({ width: w });
+            if (h != undefined)
+                alertMsg.value.css({ height: h });
 
-        return alertMsg;
-    },
-    set: (title, content) => {
-        alertMsg.value.querySelector("div:first-child p").innerHTML = title;
-        if (typeof content == "string")
-            alertMsg.value.querySelector("div:last-child").innerHTML = content;
-        else alertMsg.value.querySelector("div:last-child").appendChild(content);
+            return alertMsg;
+        },
+        set: (title, content) => {
+            alertMsg.value.find("div:first-child p").html(title);
+            if (typeof content == "string")
+                alertMsg.value.find("div:last-child").html(content);
+            else alertMsg.value.find("div:last-child").append(content);
 
-        return alertMsg;
+            return alertMsg;
 
-    },
-    yesNo: (title, content) => {
-        return new Promise(r => {
-            let html = `
+        },
+        yesNo: (title, content) => {
+            return new Promise(r => {
+                let html = `
             <div class="btnContainer">
                 <button>Yes</button>
                 <button>No</button>
             </div>
         `;
-            alertMsg.set(title, content + html);
-            alertMsg.show();
-            alertMsg.value.querySelector("div:last-child > div > button:first-child").addEventListener("click", () => {
-                alertMsg.hide();
-                r(true);
+                alertMsg.set(title, content + html);
+                alertMsg.show();
+                alertMsg.value.find("div:last-child > div > button:first-child").click(() => {
+                    alertMsg.hide();
+                    r(true);
+                });
+
+                alertMsg.value.find("div:last-child > div > button:last-child").click(() => {
+                    alertMsg.hide();
+                    r(false);
+                });
+
             });
 
-            alertMsg.value.querySelector("div:last-child > div > button:last-child").addEventListener("click", () => {
-                alertMsg.hide();
-                r(false);
-            });
+        },
+        show: (onHide) => {
+            alertMsg.value.show("slow");
+            alertMsg.blur.show();
+            alertMsg.onHide = onHide;
+            return alertMsg;
+        },
+        hide: () => {
+            alertMsg.blur.hide();
+            alertMsg.value.hide("slow", () => alertMsg.disposed());
+            return alertMsg;
+        },
+        disposed: () => {
+            alertMsg.value.remove();
+            alertMsg.blur.remove();
+            alertMsg.value = alertMsg.blur = undefined;
+            alertMsg.onHide?.();
+        }
+    }
 
-        });
-
-    },
-    show: () => {
-        alertMsg.value.style.display = alertMsg.blur.style.display = "block";
-        return alertMsg;
-    },
-    hide: () => {
-        alertMsg.value.style.display = alertMsg.blur.style.display = "none";
-        return alertMsg;
-    },
+    return alertMsg.pre();
 }
-alertMsg.init();
 
 const log = (...args) => {
     vscode?.postMessage?.({ type: "log", data: args });
@@ -437,7 +460,7 @@ function createTab(id) {
             if (!target.classList.contains("close"))
                 activateTab(id);
             else {
-                let yes = !tabs[id].hasChange() || await alertMsg.size({ h: "110px" }).yesNo("Closing tab", "You will lose all unsaved changes for this file.\nAre you sure")
+                let yes = !tabs[id].hasChange() || await dialog().size({ h: "110px" }).yesNo("Closing tab", "You will lose all unsaved changes for this file.\nAre you sure")
                 if (yes)
                     closeTab(id);
 
@@ -536,17 +559,18 @@ function loadMonaco() {
 
 
 loadMonaco();
-async function getEditor(id, lang) {
+async function getEditor(id, lang, sContainer) {
     try {
         if (editors[id]) {
-            activateTab(id);
+            if (!sContainer)
+                activateTab(id);
             return editors[id];
         }
 
         await loadMonaco();
 
 
-        const container = createTab(id); // <-- use id properly
+        const container = sContainer ?? createTab(id); // <-- use id properly
         if (!container) {
             throw new Error(`Container not found: ${id}`);
         }
@@ -557,7 +581,8 @@ async function getEditor(id, lang) {
             value: "",
             language: lang || "javascript",
             theme: window.appSettings.themeKind === 1 ? "vs" : "vs-dark",
-            automaticLayout: true
+            automaticLayout: true,
+            readOnly: id === previewTextAreaId
         });
         window.monaco.languages.typescript.javascriptDefaults.setEagerModelSync(true);
         window.monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({
@@ -599,13 +624,13 @@ async function getEditor(id, lang) {
                     keybindings: [window.monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyV],
                     run: async () => {
                         const text = await navigator.clipboard.readText();
-                        const selection = editors[activeTab].getSelection();
+                        const selection = editors[sContainer ? previewTextAreaId : activeTab].getSelection();
                         if (!selection) {
                             return;
                         }
 
                         // Replace the current contents with the text from the clipboard.
-                        editors[activeTab].executeEdits("clipboard", [{
+                        editors[sContainer ? previewTextAreaId : activeTab].executeEdits("clipboard", [{
                             range: selection,
                             text: text,
                             forceMoveMarkers: true,
@@ -620,8 +645,8 @@ async function getEditor(id, lang) {
                     label: "My cut",
                     keybindings: [window.monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyX],
                     run: () => {
-                        if (editors[activeTab].hasTextFocus())
-                            editors[activeTab].trigger('keyboard', 'editor.action.clipboardCutAction', null);
+                        if (editors[sContainer ? previewTextAreaId : activeTab].hasTextFocus())
+                            editors[sContainer ? previewTextAreaId : activeTab].trigger('keyboard', 'editor.action.clipboardCutAction', null);
                     }
                 })
             );
@@ -635,16 +660,17 @@ async function getEditor(id, lang) {
 
         editor.onDidFocusEditorText(() => {
             bindCommand();
-        })
-
-        editor.onDidChangeModelContent((event) => {
-            log("data changes", id)
-            tabs[id]?.hasChange();
         });
 
-        editors[id] = editor;
+        if (!sContainer)
+            editor.onDidChangeModelContent((event) => {
+                log("data changes", id)
+                tabs[id]?.hasChange();
+            });
 
-        activateTab(id);
+        editors[id] = editor;
+        if (!sContainer)
+            activateTab(id);
         setTimeout(() => {
             editor.focus();
         }, 200);
@@ -657,21 +683,21 @@ async function getEditor(id, lang) {
 }
 
 
-async function setEditorValue(id, path, content) {
+async function setEditorValue(id, path, content, ext) {
     try {
         log?.(`setting editor value. id:${id} path:${path} contentSize:${content.length}`);
-        const lang = getLang(id);
-        let editor = await getEditor(id, lang);
+        const lang = getLang(id, ext);
+        let editor = ext ? editors[id] : await getEditor(id, lang);
         let model = editor.getModel();
 
-        if (!tabs[id].value)
+        if (tabs[id] && !tabs[id].value)
             tabs[id].value = content;
 
         if (!model) {
             model = monaco.editor.createModel(content, lang);
             editor.setModel(model);
         } else {
-            //  monaco.editor.setModelLanguage(model, lang);
+            monaco.editor.setModelLanguage(model, lang);
             editor.setValue(content || '');
         }
     } catch (e) {
@@ -688,12 +714,23 @@ window.addEventListener('message', async event => {
     //vscode.postMessage({ type: 'log', data: "jsGot message [" + msg.type + "]", contnet: msg });
     if (msg.type === 'init') {
         config = msg.config;
-
         renderList();
     }
 
+    if (msg.type == "filePreviewBuild") {
+        await setEditorValue(previewTextAreaId, msg.path, msg.data.content, msg.ext);
+        editors[previewTextAreaId]?.updateOptions({
+            wordWrap: msg.wordWrap ? "on" : "off"
+        });
+        for (let key in msg.data) {
+            if ($('.btnSelectorContainer.var').has(`.${key}`))
+                $('.btnSelectorContainer.var').find(`.${key} span`).html(msg.data[key]);
+        }
+        //editors[previewTextAreaId].setValue(msg.content);
+    }
+
     if (msg.type == "configChanged") {
-        if (await alertMsg.size({ h: "150px" }).yesNo("Config Changed", "file-assets-linker.json has been changed, do you want to reload"))
+        if (await dialog().size({ h: "150px" }).yesNo("Config Changed", "file-assets-linker.json has been changed, do you want to reload"))
             reload();
     }
 
@@ -876,7 +913,7 @@ async function reload() {
             break;
         }
     }
-    if (!hasChange || await alertMsg.size({ h: "90px" }).yesNo("Reload", "You will lose all unsaved changes.\nAre you sure")) {
+    if (!hasChange || await dialog().size({ h: "90px" }).yesNo("Reload", "You will lose all unsaved changes.\nAre you sure")) {
         for (let id in tabs) {
             pastActiveTabs.push({ id, selected: id == activeTab })
             closeTab(id);
@@ -894,7 +931,7 @@ const checkChange = (alrt) => {
         let tab = tabs[k];
         if (tab.hasChange()) {
             if (alrt != false)
-                alertMsg.size({ h: "70px" }).set("Attention", "Please save all your work before continue").show();
+                dialog().size({ h: "70px" }).set("Attention", "Please save all your work before continue").show();
             return true;
         }
     }
@@ -902,17 +939,21 @@ const checkChange = (alrt) => {
 }
 
 function build() {
-    if (!checkChange())
-        vscode.postMessage({ type: 'build', config });
+    try {
+        if (!checkChange())
+            vscode.postMessage({ type: 'build', config });
+    } catch (e) {
+        console.error("build.error:", e);
+    }
 }
 
 
-function getLang(id) {
-    let asset = assetById(id);
-    if (asset.ext.endsWith('js')) return 'javascript';
-    if (asset.ext.endsWith('css')) return 'css';
-    if (asset.ext.endsWith('html')) return 'html';
-    if (asset.ext.endsWith('json')) return 'json';
+function getLang(id, ext) {
+    ext = ext ?? assetById(id).ext;
+    if (ext.endsWith('js')) return 'javascript';
+    if (ext.endsWith('css')) return 'css';
+    if (ext.endsWith('html')) return 'html';
+    if (ext.endsWith('json')) return 'json';
     return 'plaintext';
 }
 
@@ -933,6 +974,17 @@ window.addEventListener('keydown', (e) => {
     const key = [e.code, e.key.toLowerCase()];
     const isCmd = e.ctrlKey || e.metaKey || e.altKey;
 
+
+
+    if (isCmd && e.shiftKey && ["p", "KeyP"].some(x => key.includes(x))) {
+        if (!previewDialog)
+            filePreview();
+        else previewDialog.hide();
+    }
+
+    if (editors[previewTextAreaId])
+        return;
+
     if (isCmd && ["s", "KeyS"].some(x => key.includes(x))) {
         e.preventDefault();
         saveFile();
@@ -943,6 +995,7 @@ window.addEventListener('keydown', (e) => {
         log("build")
         build();
     }
+
 
     if (isCmd && e.shiftKey && ["r", "KeyR"].some(x => key.includes(x))) {
         e.preventDefault();
@@ -966,12 +1019,73 @@ const checkButtons = () => {
     })
 }
 
+function filePreview() {
+
+    let select = $("<select />");
+    select.append($("<option value='-1' selected='true'>Choose File</option>"))
+    for (let c of config) {
+        let optgroup = $("<optgroup />", { label: c.dirName ?? c.output });
+        select.append(optgroup);
+        for (let asset of c.assets) {
+            if (asset.assetKey)
+                continue;
+            let option = $("<option />", { value: asset.id, html: `${asset.fileName}=> ${asset.name}` });
+            optgroup.append(option);
+        }
+    }
+
+    let label = $(`<label>Choose File to Preview</label>`);
+    let div = $("<div />", { "class": "filePreview" }).append(label, select);
+    div.append(`<div class='btnSelectorContainer btnContainer'>
+        <a class='minify'>MiniFy</a>
+        <a class='compress'>Compress</a>
+        <a class='beautify'>Beautify for editor only</a>
+        <a class='wordWrap'>WordWrap</a></div>`);
+    div.append(`
+        <div class='btnSelectorContainer var'>
+            <a class='compressResult'>Compress Success(original code == descopressed code):<span></span></a>
+             <a class='minifiedLength'>Minified:<span></span></a>
+            <a class='resLength'>Compressed:<span></span></a>
+        </div>
+        `)
+
+    div.append("<div class='editor'></div>");
+    const send = () => {
+        let selected = select.val();
+        if (selected == "-1")
+            return;
+
+        const asset = assetById(parseInt(selected));
+        getEditor(previewTextAreaId, getLang(previewTextAreaId, asset.ext), div.find(".editor")[0]);
+        vscode.postMessage({
+            type: 'filePreview', ...asset,
+            minify: div.find(".minify").hasClass("selected"),
+            compress: div.find(".compress").hasClass("selected"),
+            wordWrap: div.find(".wordWrap").hasClass("selected"),
+            beautify: div.find(".beautify").hasClass("selected")
+        });
+    }
+
+    div.find(".btnContainer > a").on("click", function () {
+        $(this).toggleClass("selected");
+        send();
+    })
+    div.find("input, select").on("change", function () {
+        send();
+    });
+    previewDialog = dialog().size({ w: "90%", h: "90%" }).set("File Build Preview", div).show(() => {
+        editors[previewTextAreaId]?.dispose();
+        delete editors[previewTextAreaId];
+        previewDialog = undefined;
+    });
+
+}
+
 function saveDbCahnges() {
     vscode.postMessage({ type: 'dbSettings', data: { ...window.appSettings.db } });
 }
 
 window.addEventListener("load", () => {
-
     vscode.postMessage({ type: 'config' });
     window.__initialized = true;
     document.getElementById("btnSave").addEventListener("click", () => activeTab != undefined && saveFile());
@@ -979,6 +1093,7 @@ window.addEventListener("load", () => {
     document.getElementById("btnBuild").addEventListener("click", () => build());
     document.getElementById("btnReload").addEventListener("click", () => reload());
     document.getElementById("btnFormat").addEventListener("click", () => activeTab != undefined && formatCode());
+    document.getElementById("btnPreview").addEventListener("click", () => filePreview());
     let chkuseOnlineEditor = document.getElementById("chkUseOnlineEditor");
     if (window.appSettings.db.useOnlineEditor)
         chkuseOnlineEditor.classList.add("active");
@@ -1000,17 +1115,19 @@ window.addEventListener("load", () => {
     let mainItem = document.querySelector(".mainItem");
     let startX, startWidth = 0;
 
-    const pageCalc = (value) => {
+    const pageCalc = () => {
         _tabs.style.width = (mainItem.clientWidth - sidebar.clientWidth) + "px";
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
-            window.appSettings.db.rightPanelWidth = sidebar.clientWidth;
+            window.appSettings.db.rightPanelWidth = sidebar.clientWidth - 20
             saveDbCahnges();
         }, 100);
     }
     window.addEventListener("resize", () => {
-        pageCalc();
-
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            pageCalc();
+        }, 100);
     })
     document.querySelector(".panel").addEventListener("mousedown", function (e) {
         startX = e.clientX;
@@ -1038,6 +1155,4 @@ window.addEventListener("load", () => {
     if (window.appSettings.db.rightPanelWidth != undefined)
         sidebar.style.width = window.appSettings.db.rightPanelWidth + "px";
     pageCalc();
-    // console.warn("monca", window.monaco);
-
 });

@@ -147,6 +147,15 @@ async function openEditor(context, configFileUrl) {
           return;
         }
 
+        if (msg.type == "filePreview") {
+          internalFileChange = true;
+          panel.webview.postMessage({
+            ...msg,
+            type: 'filePreviewBuild',
+            data: await build(selectedConfigRoot, config, appRoot, msg),
+          });
+        }
+
         if (msg.type == "configSettings") {
           config = msg.data;
           internalFileChange = true;

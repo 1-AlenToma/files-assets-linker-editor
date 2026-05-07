@@ -28,32 +28,15 @@
             }
         }
         applyTheme(window.appSettings.themeKind);
-
-        /*window.require = {
-            paths: {
-                vs: window.appSettings.monacoPath
-            }
-        };*/
-
     </script>
+    <script nonce="{{nonce}}" src="{{..jquery-4.0.0.min.js}}"></script>
     <link rel="stylesheet" href="{{..app_styles.css}}" />
 </head>
 
 <body>
     <div class="page">
-        <div class="blur"></div>
-        <div class="dialog alert-d">
-            <div>
-                <p></p>
-                <a class="close">x</a>
-            </div>
-            <div>
-                data
-            </div>
-
-        </div>
+  
         <header>
-
             <div class="dropdown">
                 <button id="action">File</button>
                 <div class="dropdown-content">
@@ -78,6 +61,10 @@
                     <div id="btnReload">
                         <label>Reload Config</label>
                         <span>Shift + Alt + R</span>
+                    </div>
+                    <div id="btnPreview">
+                        <label>Parsed File Preview</label>
+                        <span>Shift + Alt + P</span>
                     </div>
                 </div>
             </div>

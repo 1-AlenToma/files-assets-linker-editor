@@ -350,7 +350,7 @@ let processContent = async (asset, c, root) => {
 }
 
 
-async function build(root, config, appRoot) {
+async function build(root, config, appRoot, assetToPreview) {
     try {
 
         console.log("building data", root)
@@ -362,26 +362,51 @@ async function build(root, config, appRoot) {
         const files = {};
         for (let c of config) {
             for (const asset of c.assets || []) {
-                if (asset.assetKey)
+                if (asset.assetKey || (assetToPreview && assetToPreview.id !== asset.id))
                     continue;
                 const fullPath = join(root, asset.path);
                 try {
                     let output = asset.output ?? c.output;
                     const format = (asset.output ? (asset.format ?? c.format ?? "esm") : c.format ?? "esm").toLowerCase();
-                    const minifyCode = asset.minify != undefined ? asset.minify : c.minify ?? true;
-                    const compress = asset.compress != undefined ? asset.compress : c.compress ?? false;
+                    const minifyCode = assetToPreview?.minify ?? (asset.minify != undefined ? asset.minify : c.minify ?? true);
+                    const compress = assetToPreview?.compress ?? (asset.compress != undefined ? asset.compress : c.compress ?? false);
+                    const beautifyCode = assetToPreview?.beautify;
                     const cleanRegexp = asset.cleanRegexp ?? c.cleanRegexp;
-                    if (asset.inbuild === false)
+                    if (asset.inbuild === false && !assetToPreview)
                         continue;
 
                     let type = asset.type ?? path.parse(fullPath).ext.slice(1);
                     let name = asset.name ?? path.parse(fullPath).name.replace(/[^a-zA-Z0-9]/g, "");
-
+                    const res = {
+                        contentLength: 0,
+                        compressResult: true,
+                        compressedLength: 0,
+                        resLength: 0,
+                        minifiedLength: 0
+                    }
                     let { content, funcs } = await processContent(asset, c, root);
-
+                    res.contentLength = content.length;
                     content = minifyCode ? await minify(type, content) : content;
-                    if (compress)
-                        content = new clsCompressor(content).compress();
+                    res.minifiedLength = Math.abs(res.contentLength - content.length);
+                    res.minifiedLength = (res.contentLength > content.length ? ("-") : res.minifiedLength > 0 ? "+" : "") + res.minifiedLength
+                    res.compressResult = true;
+                    if (compress) {
+                        let cText = new clsCompressor(content).compress();
+                        compressResult = new clsCompressor(cText).deCompress() == content;
+                        content = cText;
+                    }
+                    res.compressedLength = content.length;
+
+                    if (assetToPreview && !compress && beautifyCode)
+                        content = beautify(asset.ext, content);
+                    if (assetToPreview) {
+                        res.resLength = Math.abs(res.contentLength - res.compressedLength);
+                        res.resLength = (res.contentLength > res.compressedLength ? ("-") : res.resLength > 0 ? "+" : "") + res.resLength
+                        return {
+                            content,
+                            ...res
+                        };
+                    }
                     if (!files[output])
                         files[output] = {
                             ___indent: c.indent,
