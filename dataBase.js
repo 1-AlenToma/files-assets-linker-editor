@@ -1,7 +1,9 @@
 const fs = require('fs');
 const path = require("path");
 class DataBase {
-
+    useOnlineEditor = false;
+    rightPanelWidth = 200;
+    port = undefined;
     constructor(basePath) {
         this.base = basePath;
         this.databasePath = path.join(this.base, "media", "database.json");
@@ -10,8 +12,12 @@ class DataBase {
     }
 
     load() {
-        let data = JSON.parse(fs.readFileSync(this.databasePath, "utf8"));
-        this.assign(data);
+        try {
+            let data = JSON.parse(fs.readFileSync(this.databasePath, "utf8"));
+            this.assign(data);
+        } catch (e) {
+
+        }
         return this;
     }
 

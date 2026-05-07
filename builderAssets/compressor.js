@@ -1,13 +1,23 @@
 class Compressor {
-    #chars = `,`.split("");
+    #chars = [","]
     #str = "";
-    #validReg = (ch) =>
-        /[A-Za-z-+\(\)\^\~!\#\.\?\&\{\}\[\]\=\*/\;\:_\|\.]/.test(ch);
+    #orgin = "#";
+    #letterRegex = "A-Za-z";
+    #validReg = (ch) => new RegExp(
+        `[${this.#letterRegex}\\-+()^~!.?&{}\\[\\]=*/;:_|]`,
+        "u"
+    ).test(ch);
     #isNum = (ch) => /[0-9]/.test(ch);
     #seperator = ",";
     #mapped = null;
     constructor(str) {
         this.#str = str;
+        try {
+            new RegExp("\\p{L}", "u");
+            this.#letterRegex = "\\p{L}";
+        } catch {
+            this.#letterRegex = "A-Za-z";
+        }
     }
 
     #getId() {
@@ -15,14 +25,14 @@ class Compressor {
         return this.#strToNumbers(code, "");
     }
 
-    #strToNumbers(code, seperator = " ") {
+    #strToNumbers(code, seperator = this.#orgin) {
         return code
             .split("")
             .map((_, i) => code.charCodeAt(i))
             .join(seperator);
     }
 
-    #nrToStrings(code, seperator = " ") {
+    #nrToStrings(code, seperator = this.#orgin) {
         let res = "";
         let codes = code.split(seperator).map(x => parseInt(x.trim()));
         for (let i = 0; i < codes.length; i += 10000) {
@@ -71,7 +81,7 @@ class Compressor {
         for (let x of compressed) {
             const last = this.#mapped.at(-1);
             if (this.#isNum(x) && this.#isNum(last)) {
-                this.#mapped += " ";
+                this.#mapped += this.#orgin;
             }
             this.#mapped += x;
         }
@@ -92,7 +102,8 @@ class Compressor {
         let data = text.split(this.#seperator);
         text = data[0];
         this.#chars = JSON.parse(this.#nrToStrings(data[1]));
-        let decompressed = text.replace(/(\s*[0-9]+\s*)/g, (_, v) => {
+        let reg = new RegExp(`${this.#orgin}?([0-9]+)${this.#orgin}?`, "g");
+        let decompressed = text.replace(reg, (_, v) => {
             let value = this.#chars[parseInt(v.trim())];
             if (value == undefined) console.warn(v, "could not be found");
             return value;

@@ -7,9 +7,11 @@ const { minify, getAssets, beautify, pathId, build, cleanConfig, configFileName 
 const { DataBase } = require("./dataBase");
 const { join, joinUrl } = require("./pathsHandler")
 
+var configWatcher;
+var internalFileChange = false;
 var selectedConfigRoot = undefined;
 var appRoot = "";
-let config = { output: configFileName, assets: [] };
+var config = { output: configFileName, assets: [] };
 var db = {};
 
 function activate(context) {
@@ -85,128 +87,161 @@ function getNonce() {
 
 
 async function openEditor(context, configFileUrl) {
-  console.log("open Editor", configFileUrl.fsPath)
-  const address = await startMonacoServer(context, db);
-  const panel = vscode.window.createWebviewPanel(
-    'assetLinkerEditor',
-    'Assets Linker Editor',
-    vscode.ViewColumn.One,
-    {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: [vscode.Uri.file(context.extensionPath)]
+  try {
+    console.log("open Editor", configFileUrl.fsPath)
+    const address = await startMonacoServer(context, db);
+    const panel = vscode.window.createWebviewPanel(
+      'assetLinkerEditor',
+      'Assets Linker Editor',
+      vscode.ViewColumn.One,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.file(context.extensionPath)]
+      }
+    );
+    selectedConfigRoot = path.dirname(configFileUrl.fsPath);
+
+    console.log("running on", address);
+    panel.webview.html = getHtml(panel.webview, context.extensionUri, address);
+
+    // const root = getWorkspaceRoot();
+    if (!selectedConfigRoot) return;
+
+    const loadConfig = () => {
+      try {
+
+        config = getAssets(selectedConfigRoot);
+        console.log("config loaded", config)
+      } catch (e) {
+        console.error("could not read config")
+        vscode.window.showInformationMessage('Error:' + e.toString());
+      }
     }
-  );
+    loadConfig();
+    if (configWatcher)
+      configWatcher.dispose();
+    configWatcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(
+        selectedConfigRoot,
+        configFileName
+      )
+    );
 
-  console.log("running on", address);
-  panel.webview.html = getHtml(panel.webview, context.extensionUri, address);
+    configWatcher.onDidChange((uri) => {
+      setTimeout(() => {
+        if (!internalFileChange)
+          panel.webview.postMessage({ type: 'configChanged' });
+        internalFileChange = false
+      }, 10);
+    });
 
-
-  selectedConfigRoot = path.dirname(configFileUrl.fsPath);
-
-  // const root = getWorkspaceRoot();
-  if (!selectedConfigRoot) return;
-
-  const loadConfig = () => {
-    try {
-      config = getAssets(selectedConfigRoot)
-      console.log("config loaded", config)
-    } catch (e) { console.error("could not read config") }
-  }
-  loadConfig();
-  //panel.webview.postMessage({ type: 'init', config });
-
-  panel.webview.onDidReceiveMessage(async (msg) => {
-    try {
-      if (msg.type == "dbSettings") {
-        console.log("got db Setting", msg.data)
-        db.assign(msg.data).saveChanges();
-        panel.webview.html = getHtml(panel.webview, context.extensionUri, address);
-
-        return;
-      }
-
-      if (msg.type == "log") {
-        console.log(...msg.data);
-        return;
-      }
-
-      if (msg.type == "warn") {
-        console.warn(msg.data);
-        vscode.window.showInformationMessage(`warn:${JSON.stringify(msg.data)}`);
-        return;
-      }
-
-      if (msg.type == "error") {
-        console.error(msg.data);
-        vscode.window.showInformationMessage(`error:${JSON.stringify(msg.data)}`);
-        return;
-      }
-
-
-      if (msg.type == "config") {
-        loadConfig();
-        vscode.window.showInformationMessage(`config loaded`);
-        panel.webview.postMessage({ type: 'init', config: config });
-      }
-
-      if (msg.type == "format") {
-        let content = beautify(msg.ext, msg.content);
-        panel.webview.postMessage({ ...msg, content: content });
-      }
-
-
-      if (msg.type === 'loadFile') {
-        try {
-          const full = join(selectedConfigRoot, msg.path);
-          const content = msg.assetKey ? JSON.stringify(config.find(x => x.groupId == msg.groupId).keys, undefined, 4) : fs.readFileSync(full, 'utf8');
-          panel.webview.postMessage({
-            ...msg,
-            type: 'fileContent',
-            content: {
-              keys: config.find(x => x.groupId == msg.groupId).keys,
-              text: beautify(msg.path.split(".").reverse()[0], content)
-            }
-          });
-        } catch (e) {
-          console.error(e, msg.path, "could not be found")
-          panel.webview.postMessage({ type: 'fileContent', id: msg.id, path: msg.path, content: '', error: true });
+    panel.webview.onDidReceiveMessage(async (msg) => {
+      try {
+        if (msg.type == "dbSettings") {
+          console.log("got db Setting", msg.data)
+          const reloadPage = db.useOnlineEditor !== msg.data.useOnlineEditor;
+          db.assign(msg.data).saveChanges();
+          if (reloadPage)
+            panel.webview.html = getHtml(panel.webview, context.extensionUri, address);
+          return;
         }
-      }
 
-      if (msg.type === 'saveFile') {
-        if (!msg.assetKey) {
-          const full = join(selectedConfigRoot, msg.path);
-          fs.writeFileSync(full, msg.content, 'utf8');
-          vscode.window.showInformationMessage('File saved: ' + msg.path);
-          console.log('File saved: ' + msg.path)
-        } else {
+        if (msg.type == "configSettings") {
+          config = msg.data;
+          internalFileChange = true;
+          cleanConfig(config, selectedConfigRoot);
+
+        }
+
+        if (msg.type == "log") {
+          console.log(...msg.data);
+          return;
+        }
+
+        if (msg.type == "warn") {
+          console.warn(msg.data);
+          vscode.window.showInformationMessage(`warn:${JSON.stringify(msg.data)}`);
+          return;
+        }
+
+        if (msg.type == "error") {
+          console.error(msg.data);
+          vscode.window.showInformationMessage(`error:${JSON.stringify(msg.data)}`);
+          return;
+        }
+
+
+        if (msg.type == "config") {
+          internalFileChange = true;
+          loadConfig();
+          vscode.window.showInformationMessage(`config loaded`);
+          panel.webview.postMessage({ type: 'init', config: config });
+        }
+
+        if (msg.type == "format") {
+          let content = beautify(msg.ext, msg.content);
+          panel.webview.postMessage({ ...msg, content: content });
+        }
+
+
+        if (msg.type === 'loadFile') {
           try {
-            let keys = JSON.parse(msg.content);
-            let c = config.find(c => c.groupId == msg.groupId);
-            c.keys = keys;
-            cleanConfig(config, selectedConfigRoot);
-            panel.webview.postMessage({ type: 'checkKeys', groupId: msg.groupId, content: { keys } });
-            vscode.window.showInformationMessage('File saved: ' + configFileName);
+            const full = join(selectedConfigRoot, msg.path);
+            const content = msg.assetKey ? JSON.stringify(config.find(x => x.groupId == msg.groupId).keys, undefined, 4) : fs.readFileSync(full, 'utf8');
+            panel.webview.postMessage({
+              ...msg,
+              type: 'fileContent',
+              content: {
+                keys: config.find(x => x.groupId == msg.groupId).keys,
+                text: beautify(msg.path.split(".").reverse()[0], content)
+              }
+            });
           } catch (e) {
-            console.error(e)
-            vscode.window.showInformationMessage('json error format: ' + msg.path);
+            console.error(e, msg.path, "could not be found")
+            panel.webview.postMessage({ type: 'fileContent', id: msg.id, path: msg.path, content: '', error: true });
           }
         }
 
-      }
+        if (msg.type === 'saveFile') {
+          if (!msg.assetKey) {
+            const full = join(selectedConfigRoot, msg.path);
+            fs.writeFileSync(full, msg.content, 'utf8');
+            vscode.window.showInformationMessage('File saved: ' + msg.path);
+            console.log('File saved: ' + msg.path)
+          } else {
+            try {
+              let keys = JSON.parse(msg.content);
+              let c = config.find(c => c.groupId == msg.groupId);
+              c.keys = keys;
+              cleanConfig(config, selectedConfigRoot);
+              panel.webview.postMessage({ type: 'checkKeys', groupId: msg.groupId, content: { keys } });
+              vscode.window.showInformationMessage('File saved: ' + configFileName);
+            } catch (e) {
+              console.error(e)
+              vscode.window.showInformationMessage('json error format: ' + msg.path);
+            }
+          }
 
-      if (msg.type === 'build') {
-        await build(selectedConfigRoot, msg.config, appRoot);
-        // const outputPath = path.join(selectedConfigRoot, msg.config.output || 'assets-index.ts');
-        //  fs.writeFileSync(outputPath, html, 'utf8');
-        vscode.window.showInformationMessage('Build complete');
-        //panel.webview.postMessage({ type: 'built', outputPath });
+        }
+
+        if (msg.type === 'build') {
+          internalFileChange = true;
+          await build(selectedConfigRoot, msg.config, appRoot);
+          // const outputPath = path.join(selectedConfigRoot, msg.config.output || 'assets-index.ts');
+          //  fs.writeFileSync(outputPath, html, 'utf8');
+          vscode.window.showInformationMessage('Build complete');
+          //panel.webview.postMessage({ type: 'built', outputPath });
+        }
+      } catch (e) {
+        console.error(e);
+        vscode.window.showInformationMessage('Error:' + e.toString());
       }
-    } catch (e) {
-      console.error(e);
-    }
-  });
+    });
+  } catch (e) {
+    console.error(e);
+    vscode.window.showInformationMessage('Error:' + e.toString());
+  }
 }
 
 function injectIntoHead(html, content) {
@@ -226,6 +261,7 @@ function injectIntoBody(html, content) {
 
 function getHtml(webview, extensionUri, address) {
   console.log("loading HTMl")
+  internalFileChange = true;
   const nonce = getNonce();
   const appSettings = {
     monacoPath: db.useOnlineEditor ? "https://cdn.jsdelivr.net/npm/monaco-editor@latest/min/vs" : `${address.media}/monaco`, //`${address.media}/monaco/min/vs`,
@@ -270,6 +306,10 @@ function getHtml(webview, extensionUri, address) {
   return html;
 
 }
-function deactivate() { }
+function deactivate() {
+  if (configWatcher)
+    configWatcher.dispose();
+  configWatcher = undefined;
+}
 
 module.exports = { activate, deactivate };

@@ -1,34 +1,60 @@
 body {
+    margin: 0;
+    padding: 0;
+}
+
+.page {
     max-width: 100vw;
     max-height: 100vh;
-    overflow: auto;
+    overflow: hidden;
     margin: 0;
+    padding: 0;
 }
 
 .mainItem {
     margin: 0;
     padding: 0;
-    display: flex;
-    height: 95vh;
+    display: grid;
+    height: 94vh;
     font-family: sans-serif;
     width: 100%;
     background-color: var(--primary-bg-color);
+    grid-template-columns: auto auto;
 }
 
 .mainItem>div:first-child {
-    width: 200px !important;
-}
-
-.mainItem>div:nth-child(2) {
-    width: 100% !important;
+    width: 200px;
 }
 
 #sidebar {
     border-right: 1px solid #ccc;
     padding: 10px;
-    overflow: auto;
+    overflow: hidden;
+    position: relative;
 }
 
+#sidebar .panel {
+    height: 100%;
+    width: 3px;
+    position: absolute;
+    right: 0;
+    top: 0;
+
+}
+
+#sidebar .panel:hover {
+    cursor: w-resize;
+    background-color: rgb(17, 0, 255);
+}
+
+#sidebar #list {
+    width: 100%;
+    overflow: hidden;
+    display: block;
+    position: relative;
+    overflow-y: auto;
+    height: 95%;
+}
 
 button {
     margin: 5px 0;
@@ -126,12 +152,18 @@ input {
 #list ul {
     list-style: none;
     padding-left: 16px;
+    overflow: hidden;
+    width: 100%;
 }
 
 #list li {
     cursor: pointer;
     user-select: none;
     color: var(--primary-text-color);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 95%;
+    overflow: hidden;
 }
 
 #list li.file:hover {
@@ -159,10 +191,11 @@ input {
 
 header {
     display: grid;
-    grid-template-columns: 20% auto;
+    grid-template-columns: auto auto;
     width: 100%;
-    height: 50px;
     align-items: center;
+    justify-content: space-between;
+    background-color: var(--secondary-bg-color);
 }
 
 header>a {
@@ -170,6 +203,7 @@ header>a {
     font-weight: bold;
     color: var(--primary-text-color);
     text-decoration: none;
+    padding-right: 10px;
 }
 
 header>a:hover {
@@ -181,39 +215,27 @@ header label {
     margin-top: 5px;
 }
 
-header span {
-    display: block;
-    clear: both;
-    width: 100%;
+header span,
+header input {
+    display: inline-block;
     font-size: 12px;
     font-weight: bold;
     color: var(--primary-text-color);
     text-align: center;
 }
 
-header>div {
-    display: inline-block;
-    width: 100%;
-    height: 100%;
-}
-
 header button {
     width: 70px
 }
 
-header>div>div {
-    float: right;
-    flex: 1;
-    align-items: center;
-    justify-content: center;
-    width: 100px
-}
+
 
 .tabs {
     width: 100%;
     height: 100%;
     display: flex;
     flex-direction: column;
+    z-index: 1;
 
 }
 
@@ -221,11 +243,12 @@ header>div>div {
     display: flex;
     border-bottom: 1px solid #CCC;
     color: var(--primary-text-color);
-    max-height: 30px;
+    height: 38px;
     align-items: center;
     background-color: var(--primary-bg-color);
     z-index: 1;
     overflow: hidden;
+    position: relative;
     overflow-x: auto;
 }
 
@@ -237,10 +260,14 @@ header>div>div {
     justify-content: space-between;
     align-items: center;
     opacity: 0.9;
+    text-wrap: nowrap;
+    height: 100%;
+    border-radius: 10px;
+    position: relative;
 }
 
 .tab-btn>* {
-    font-weight: bold;
+    font-size: 12px;
 }
 
 .tab-btn>.close {
@@ -292,4 +319,107 @@ header>div>div {
 
 .tab-panel.active {
     display: block;
+}
+
+.dropbtn {
+    background-color: #04AA6D;
+    color: white;
+    padding: 16px;
+    font-size: 16px;
+    border: none;
+}
+
+.dropdown {
+    position: relative;
+    display: inline-block;
+    z-index: 5;
+    justify-self: right;
+}
+
+.dropdown-content {
+    display: none;
+    position: absolute;
+    background-color: var(--primary-bg-color);
+    min-width: 160px;
+    box-shadow: 0px 8px 16px 0px rgba(0, 0, 0, 0.2);
+    z-index: 5;
+    margin-left: 3%;
+}
+
+.dropdown-content>div {
+    color: black;
+    padding: 10px;
+    padding-left: 12px;
+    text-decoration: none;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 200px;
+    cursor: pointer;
+}
+
+.dropdown-content>div:hover,
+.dropdown-content>div * {
+    background-color: var(--secondary-bg-color);
+    cursor: pointer;
+    color: var(--primary-text-color);
+}
+
+.dropdown-content div.disabled,
+.dropdown-content div.disabled * {
+    cursor: default;
+    color: #9c9b9b !important;
+    background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAIklEQVQIW2NkQAKrVq36zwjjgzhhYWGMYAEYB8RmROaABADeOQ8CXl/xfgAAAABJRU5ErkJggg==) repeat;
+}
+
+.dropdown-content div.active {
+    background-color: #39f00b;
+    color: white;
+}
+
+.dropdown-content div>* {
+    background-color: transparent;
+}
+
+.dropdown:hover .dropdown-content {
+    display: block;
+}
+
+.dropdown:hover .dropbtn {
+    background-color: #3e8e41;
+}
+
+.resizeable {
+    cursor: w-resize;
+}
+
+.js::before {
+    content: "JS" !important;
+    color: #04AA6D;
+}
+
+.css::before {
+    content: "#" !important;
+    color: blue;
+}
+
+.json::before {
+    content: "{ }" !important;
+    color: #04AA6D;
+}
+
+.html::before {
+    content: "<>" !important;
+    color: #f1bb06;
+}
+
+.json::before,
+.html::before,
+.css::before,
+.js::before {
+    display: inline-block;
+    padding-right: 5px;
+    font-size: 11px;
+    width: 15px;
 }

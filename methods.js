@@ -21,7 +21,7 @@ function ensureDir(filePath) {
 
 function beautify(type, content, options = {}) {
     const defaultOptions = {
-        indent_size: 2,
+        indent_size: 4,
         space_in_empty_paren: true,
         ...options
     };
@@ -91,6 +91,9 @@ async function minify(type, content) {
             });
         }
 
+        case "json":
+            return JSON.stringify(JSON.parse(content));
+
         default:
             return content;
     }
@@ -115,10 +118,11 @@ const cleanConfig = (config, root) => {
             config = [config];
         let cnf = [];
         for (let c of config) {
-
             let item = { ...c, assets: [] };
             if (item.groupId != undefined)
                 delete item.groupId;
+            if (item.dirName)
+                delete item.dirName;
             if (!item.keys) {
                 item.keys = [];
             }
@@ -150,7 +154,9 @@ const cleanConfig = (config, root) => {
     }
 }
 
-
+const cleanFileName = (name) => {
+    return name.replace(/[^\w]|\d/gi, "");
+}
 
 const getAssets = (root) => {
     try {
@@ -168,7 +174,8 @@ const getAssets = (root) => {
                 c.globalVar = "AssetsLinkEditor";
                 changed = true;
             }
-
+            if (c.output)
+                c.dirName = path.dirname(join(root, c.output));
             c.groupId = i++;
             c.assets.push({
                 path: join(path.dirname(join(root, c.assets[0].path)), "files-assets-linker-editor-keys.json"),
@@ -184,7 +191,7 @@ const getAssets = (root) => {
                 asset.id = asset.id ?? pathId(asset.path);
                 asset.ext = (asset.type ?? path.parse(fullPath).ext).replace(".", "").trim().toLowerCase();
                 asset.groupId = c.groupId;
-                asset.name = asset.name ?? asset.cleanName;
+                asset.name = cleanFileName(asset.name ?? asset.cleanName);
             }
         }
         if (changed)

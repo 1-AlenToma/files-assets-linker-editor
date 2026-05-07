@@ -411,6 +411,7 @@ function closeTab(id) {
         if (keys.length > 0)
             activateTab(keys[0])
     }
+    checkButtons();
 }
 function createTab(id) {
     if (tabs[id]) return tabs[id].panel;
@@ -421,7 +422,7 @@ function createTab(id) {
     // button
     const btn = document.createElement("div");
     btn.className = "tab-btn";
-    btn.innerHTML = `<span>${asset.fileName || id}</span><a class="changed"></a><a class="close">x</a>`;
+    btn.innerHTML = `<span class="${asset.ext}">${asset.fileName || id}</span><a class="changed"></a><a class="close">x</a>`;
     btn.setAttribute("title", asset.path || "");
 
     // panel
@@ -456,6 +457,16 @@ function createTab(id) {
     return panel;
 }
 
+function scrollToTab() {
+    if (activeTab == undefined)
+        return;
+
+    let tabBar = document.getElementById("tabBar");
+    let tab = tabBar.querySelector(".active");
+    tabBar.scrollLeft = tab.offsetLeft - (tabBar.clientWidth / 2) + (tab.clientWidth / 2);
+
+}
+
 function activateTab(id) {
     log("activating tab", id);
     const asset = assetById(id);
@@ -477,6 +488,7 @@ function activateTab(id) {
     activeTab = id;
     if (asset)
         selectAsset(asset);
+    scrollToTab();
 }
 
 function validateTabHasChange(id) {
@@ -680,6 +692,11 @@ window.addEventListener('message', async event => {
         renderList();
     }
 
+    if (msg.type == "configChanged") {
+        if (await alertMsg.size({ h: "150px" }).yesNo("Config Changed", "file-assets-linker.json has been changed, do you want to reload"))
+            reload();
+    }
+
     if (msg.type == "checkKeys") {
         checkKeys(msg.groupId, msg.content.keys);
     }
@@ -715,6 +732,8 @@ function selectAsset(asset) {
         checkKeys(asset.groupId);
     } catch (e) {
         error(e.toString())
+    } finally {
+        checkButtons();
     }
 }
 
@@ -725,41 +744,39 @@ function renderList() {
     const root = { name: "root", children: {} };
     for (let c of config) {
         for (const a of c.assets) {
-            const title = `${a.path} => ${a.output || c.output}$${a.name || a.cleanName}`;
+
+            const outputDir = a.output ? a.dirName : c.dirName ?? c.output;
+            const outPutName = a.output ? a.output : c.output ?? c.outputDir;
+            const fileTitle = `${a.path} => ${a.output || c.output}$${a.name || a.cleanName}`;
+
             let current = root;
-            if (!current.children[a.dirName]) {
-                current.children[a.dirName] = {
+
+            if (!current.children[outputDir]) {
+                current.children[outputDir] = {
                     type: "folder",
-                    name: a.dirName,
+                    name: outPutName,
                     children: {},
                     id: a.id,
-                    title
+                    title: outputDir
                 };
             }
-            current = current.children[a.dirName];
-
-
+            current = current.children[outputDir];
             // add file at final folder
             current.children[a.fileName || a.path.split('/').pop()] = {
                 type: "file",
                 name: a.fileName || a.path.split('/').pop(),
                 asset: a,
                 id: a.id,
-                title
+                title: fileTitle
             };
-
-
         }
     }
-
-
 
     // ---------------------------
     // 2. Render recursive tree
     // ---------------------------
     function renderNode(node) {
         const ul = document.createElement('ul');
-
         Object.values(node.children).forEach(child => {
             const li = document.createElement('li');
             li.textContent = child.name;
@@ -770,6 +787,7 @@ function renderList() {
             if (child.type === "file") {
                 li.id = child.id;
                 li.classList.add("file")
+                li.classList.add(child.asset.ext);
                 li.onclick = (e) => {
                     e.stopPropagation();
                     if (!tabs[child.asset.id]) {
@@ -937,26 +955,89 @@ window.addEventListener('keydown', (e) => {
     }
 });
 
+
+const checkButtons = () => {
+    console.log("checkButtons", activeTab)
+    document.querySelectorAll("#btnSave, #btnSaveAll, #btnFormat").forEach(x => {
+        if (activeTab != undefined)
+            x.classList.remove("disabled");
+        else
+            x.classList.add("disabled");
+    })
+}
+
+function saveDbCahnges() {
+    vscode.postMessage({ type: 'dbSettings', data: { ...window.appSettings.db } });
+}
+
 window.addEventListener("load", () => {
 
     vscode.postMessage({ type: 'config' });
     window.__initialized = true;
-    document.getElementById("btnSave").addEventListener("click", () => saveFile());
-    document.getElementById("btnSaveAll").addEventListener("click", () => saveAllFiles());
+    document.getElementById("btnSave").addEventListener("click", () => activeTab != undefined && saveFile());
+    document.getElementById("btnSaveAll").addEventListener("click", () => activeTab != undefined && saveAllFiles());
     document.getElementById("btnBuild").addEventListener("click", () => build());
     document.getElementById("btnReload").addEventListener("click", () => reload());
-    document.getElementById("btnFormat").addEventListener("click", () => formatCode());
+    document.getElementById("btnFormat").addEventListener("click", () => activeTab != undefined && formatCode());
     let chkuseOnlineEditor = document.getElementById("chkUseOnlineEditor");
-    chkuseOnlineEditor.checked = window.appSettings.db.useOnlineEditor;
-    chkuseOnlineEditor.addEventListener("change", (e) => {
+    if (window.appSettings.db.useOnlineEditor)
+        chkuseOnlineEditor.classList.add("active");
+    chkuseOnlineEditor.addEventListener("click", (e) => {
         if (!checkChange()) {
-            window.appSettings.db.useOnlineEditor = e.target.checked;
-            vscode.postMessage({ type: 'dbSettings', data: window.appSettings.db });
-        } else if (window.appSettings.db.useOnlineEditor !== e.target.checked)
-            e.target.checked = window.appSettings.db.useOnlineEditor;
+            window.appSettings.db.useOnlineEditor = !window.appSettings.db.useOnlineEditor;
+            if (window.appSettings.db.useOnlineEditor)
+                chkuseOnlineEditor.classList.add("active");
+            else chkuseOnlineEditor.classList.remove("active");
+            saveDbCahnges();
+        }
+        //else if (window.appSettings.db.useOnlineEditor !== e.target.checked)
+        // e.target.checked = window.appSettings.db.useOnlineEditor;
 
     });
+    let resizing = false;
+    let sidebar = document.getElementById("sidebar");
+    let _tabs = document.getElementById("tabs");
+    let mainItem = document.querySelector(".mainItem");
+    let startX, startWidth = 0;
 
+    const pageCalc = (value) => {
+        _tabs.style.width = (mainItem.clientWidth - sidebar.clientWidth) + "px";
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            window.appSettings.db.rightPanelWidth = sidebar.clientWidth;
+            saveDbCahnges();
+        }, 100);
+    }
+    window.addEventListener("resize", () => {
+        pageCalc();
+
+    })
+    document.querySelector(".panel").addEventListener("mousedown", function (e) {
+        startX = e.clientX;
+        startWidth = sidebar.offsetWidth - 20;
+        resizing = true;
+    });
+
+    window.addEventListener("mouseup", function (e) {
+        resizing = false;
+    });
+
+
+    window.addEventListener("mousemove", (e) => {
+        if (!resizing) return;
+
+        const delta = e.clientX - startX;
+        let newWidth = startWidth + delta;
+
+        // Optional limits
+        newWidth = Math.max(150, Math.min(newWidth, 600));
+
+        sidebar.style.width = newWidth + "px";
+        pageCalc();
+    });
+    if (window.appSettings.db.rightPanelWidth != undefined)
+        sidebar.style.width = window.appSettings.db.rightPanelWidth + "px";
+    pageCalc();
     // console.warn("monca", window.monaco);
 
 });
