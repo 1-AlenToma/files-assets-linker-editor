@@ -787,16 +787,14 @@ function renderList() {
     log("render config");
     const el = document.getElementById('list');
     el.innerHTML = '';
-    const root = { name: "root", children: {} };
+    const root = { name: "root", children: {} }
+
     for (let c of config) {
         for (const a of c.assets) {
-
             const outputDir = a.output ? a.dirName : c.dirName ?? c.output;
             const outPutName = a.output ? a.output : c.output ?? c.outputDir;
             const fileTitle = `${a.path} => ${a.output || c.output}$${a.name || a.cleanName}`;
-
             let current = root;
-
             if (!current.children[outputDir]) {
                 current.children[outputDir] = {
                     type: "folder",
@@ -1037,7 +1035,7 @@ function filePreview() {
         let optgroup = $("<optgroup />", { label: c.dirName ?? c.output });
         select.append(optgroup);
         for (let asset of c.assets) {
-            if (asset.assetKey)
+            if (asset.configFile)
                 continue;
             let option = $("<option />", { value: asset.id, html: `${asset.fileName}=> ${asset.name}` });
             optgroup.append(option);

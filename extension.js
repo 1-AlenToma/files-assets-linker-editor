@@ -106,7 +106,10 @@ async function openEditor(context, configFileUrl) {
     panel.webview.html = getHtml(panel.webview, context.extensionUri, address);
 
     // const root = getWorkspaceRoot();
-    if (!selectedConfigRoot) return;
+    if (!selectedConfigRoot) {
+      console.error("json config not found");
+      return
+    };
 
     const loadConfig = () => {
       try {
@@ -115,12 +118,14 @@ async function openEditor(context, configFileUrl) {
         console.log("config loaded", config)
       } catch (e) {
         console.error("could not read config")
-        vscode.window.showInformationMessage('Error:' + e.toString());
+        vscode.window.showInformationMessage('Error loading config:' + e.toString());
       }
     }
     loadConfig();
     if (configWatcher)
       configWatcher.dispose();
+
+    console.info("creating watch for", configFileName, "in root", selectedConfigRoot)
     configWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(
         selectedConfigRoot,
@@ -197,7 +202,7 @@ async function openEditor(context, configFileUrl) {
         if (msg.type === 'loadFile') {
           try {
             const full = join(selectedConfigRoot, msg.path);
-            const content = msg.assetKey ? JSON.stringify(config.find(x => x.groupId == msg.groupId).keys, undefined, 4) : fs.readFileSync(full, 'utf8');
+            const content = fs.readFileSync(full, 'utf8');
             panel.webview.postMessage({
               ...msg,
               type: 'fileContent',
@@ -213,25 +218,11 @@ async function openEditor(context, configFileUrl) {
         }
 
         if (msg.type === 'saveFile') {
-          if (!msg.assetKey) {
-            const full = join(selectedConfigRoot, msg.path);
-            fs.writeFileSync(full, msg.content, 'utf8');
-            vscode.window.showInformationMessage('File saved: ' + msg.path);
-            console.log('File saved: ' + msg.path)
-          } else {
-            try {
-              let keys = JSON.parse(msg.content);
-              let c = config.find(c => c.groupId == msg.groupId);
-              c.keys = keys;
-              cleanConfig(config, selectedConfigRoot);
-              panel.webview.postMessage({ type: 'checkKeys', groupId: msg.groupId, content: { keys } });
-              vscode.window.showInformationMessage('File saved: ' + configFileName);
-            } catch (e) {
-              console.error(e)
-              vscode.window.showInformationMessage('json error format: ' + msg.path);
-            }
-          }
-
+          internalFileChange = false;
+          const full = join(selectedConfigRoot, msg.path);
+          fs.writeFileSync(full, msg.content, 'utf8');
+          vscode.window.showInformationMessage('File saved: ' + msg.path);
+          console.log('File saved: ' + msg.path)
         }
 
         if (msg.type === 'build') {
@@ -319,6 +310,11 @@ function deactivate() {
   if (configWatcher)
     configWatcher.dispose();
   configWatcher = undefined;
+  internalFileChange = false;
+  selectedConfigRoot = undefined;
+  appRoot = "";
+  config = { output: configFileName, assets: [] };
+  db = {};
 }
 
 module.exports = { activate, deactivate };

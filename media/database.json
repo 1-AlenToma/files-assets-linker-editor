@@ -1,0 +1,7 @@
+{
+  "useOnlineEditor": true,
+  "rightPanelWidth": 200,
+  "port": 60590,
+  "base": "d:\\Projects\\files-assets-linker-editor",
+  "databasePath": "d:\\Projects\\files-assets-linker-editor\\media\\database.json"
+}

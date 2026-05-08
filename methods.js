@@ -155,9 +155,7 @@ const cleanConfig = (config, root) => {
                 item.keys = [];
             }
             cnf.push(item);
-            for (let asset of c.assets) {
-                if (asset.assetKey)
-                    continue;
+            for (let asset of c.assets.filter(x => x.configFile != true)) {
                 let _as = { ...asset };
                 if (_as.groupId != undefined)
                     delete _as.groupId;
@@ -203,6 +201,8 @@ const getAssets = (root) => {
         }
         let i = 0;
         let changed = false;
+        let foundConfig = config.some(x => x.assets?.some(s => s.path.includes(configFileName)));
+
         for (let c of config) {
             if (!c.globalVar || c.globalVar.trim().length <= 1) {
                 c.globalVar = "AssetsLinkEditor";
@@ -211,11 +211,15 @@ const getAssets = (root) => {
             if (c.output)
                 c.dirName = path.dirname(join(root, c.output));
             c.groupId = i++;
-            c.assets.push({
-                path: join(path.dirname(join(root, c.assets[0].path)), "files-assets-linker-editor-keys.json"),
-                name: "keys",
-                assetKey: true
-            });
+            if (!foundConfig) {
+                c.assets.push({
+                    path: join(path.dirname(join(root, configFileName)), configFileName),
+                    name: configFileName,
+                    inbuild: false,
+                    configFile: true
+                });
+
+            }
             for (let asset of c.assets) {
                 const fullPath = asset.path.includes("files-assets-linker-editor") ? asset.path : join(root, asset.path);
                 asset.path = fullPath;
@@ -227,6 +231,10 @@ const getAssets = (root) => {
                 asset.groupId = c.groupId;
                 asset.nExt = norExt(asset.ext);
                 asset.name = cleanFileName(asset.name ?? asset.cleanName);
+                if (asset.path.includes(configFileName)) {
+                    asset.configFile = true;
+                    asset.inbuild = false;
+                }
             }
         }
         if (changed)
@@ -239,6 +247,7 @@ const getAssets = (root) => {
 }
 
 async function replaceAsync(str, reg, asyncFn) {
+
     const matches = [];
     str.replace(reg, (...args) => {
         matches.push(args);
@@ -279,56 +288,51 @@ let processContent = async (asset, c, root) => {
         return "";
     }
     let content = readFile(fullPath);
+    console.info("processing", content.length, content.replace)
     const checkLoadFiles = async (fileContent) => {
-        try {
-            let reg = new RegExp(`${c.globalVar}\\.loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
-            fileContent = await replaceAsync(fileContent, reg, async (_, files) => {
-                let parsed = JSON.parse(`[${files}]`);
-                let fContent = "";
-
-                for (let file of parsed) {
-                    let _as = c.assets.find(x => x.name == file);
-                    if (_as) {
-                        let jsFile = `\n${(await processContent(_as, c, root)).content}\n`;
-                        //jsFile = checkLoadFiles(jsFile);
-                        fContent += `${jsFile}`;
-                    } else {
-                        console.warn("Asset not found:", file);
-                    }
+        console.info("checkLoadFiles",fileContent.length)
+        let reg = new RegExp(`${c.globalVar}\\.loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
+        fileContent = await replaceAsync(fileContent, reg, async (_, files) => {
+            let parsed = JSON.parse(`[${files}]`);
+            let fContent = "";
+            for (let file of parsed) {
+                let _as = c.assets.find(x => x.name == file);
+                if (_as) {
+                    let jsFile = `\n${(await processContent(_as, c, root)).content}\n`;
+                    fContent += jsFile;
+                } else {
+                    console.warn("Asset not found:", file);
                 }
+            }
 
-                return `\n${fContent}\n`;
-            });
+            return `\n${fContent}\n`;
+        });
 
-            let reg1 = new RegExp(`\\-\\-${c.globalVar}\\-loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
-            fileContent = await replaceAsync(fileContent, reg1, async (_, files) => {
-                files = files.split(",").map(x => `"${x.split("-").reverse()[0]}"`).join(",")
-                console.log("found Files", files);
-                let parsed = JSON.parse(`[${files}]`);
-                let fContent = "";
+        let reg1 = new RegExp(`\\-\\-${c.globalVar}\\-loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
+        fileContent = await replaceAsync(fileContent, reg1, async (_, files) => {
+            files = files.split(",").map(x => `"${x.split("-").reverse()[0]}"`).join(",")
+            console.log("found Files", files);
+            let parsed = JSON.parse(`[${files}]`);
+            let fContent = "";
 
-                for (let file of parsed) {
-                    let _as = c.assets.find(x => x.name == file);
-                    if (_as) {
-                        let jsFile = `\n${(await processContent(_as, c, root)).content}\n`;
-                        //jsFile = checkLoadFiles(jsFile);
-                        fContent += jsFile;
-                    } else {
-                        console.warn("Asset not found:", file);
-                    }
+            for (let file of parsed) {
+                let _as = c.assets.find(x => x.name == file);
+                if (_as) {
+                    let jsFile = `\n${(await processContent(_as, c, root)).content}\n`;
+                    fContent += jsFile;
+                } else {
+                    console.warn("Asset not found:", file);
                 }
+            }
 
-                return `\n${fContent}\n`;
-            });
-        } catch (e) {
-            console.error("Error loading files in", asset.path, e);
-            throw e;
-        }
+            return `\n${fContent}\n`;
+        });
 
         return fileContent;
     }
 
     const base64Check = async (fileContent) => {
+        console.info("base64Check")
         for (let reg of [
             new RegExp(`\\-\\-${c.globalVar}\\-base64\\((.*?)\\)\\s*\\;?`, "gi"),
             new RegExp(`${c.globalVar}\\.base64\\((.*?)\\)\\s*\\;?`, "gi")
@@ -347,6 +351,7 @@ let processContent = async (asset, c, root) => {
     }
 
     const checkFuncMapping = (fileContent) => {
+        console.info("checkFuncMapping")
         let reg = new RegExp(`${c.globalVar}\\.funcMaps\\((.*?)\\)\\s*\\;?`, "gi");
         fileContent = fileContent.replace(reg, (_, files) => {
             let parsed = JSON.parse(`[${files}]`);
@@ -359,6 +364,7 @@ let processContent = async (asset, c, root) => {
     }
 
     const cleanFile = (fileContent) => {
+        console.info("cleanFile")
         if (!cleanRegexp)
             return fileContent;
         try {
@@ -397,8 +403,9 @@ async function build(root, config, appRoot, assetToPreview) {
         const files = {};
         for (let c of config) {
             for (const asset of c.assets || []) {
-                if (asset.assetKey || (assetToPreview && assetToPreview.id !== asset.id))
+                if (asset.configFile || (assetToPreview && assetToPreview.id !== asset.id) || (asset.inbuild === false && !assetToPreview))
                     continue;
+                console.info("parsing", asset.path);
                 const fullPath = join(root, asset.path);
                 try {
                     let output = asset.output ?? c.output;
@@ -407,8 +414,6 @@ async function build(root, config, appRoot, assetToPreview) {
                     const compress = assetToPreview?.compress ?? (asset.compress != undefined ? asset.compress : c.compress ?? false);
                     const beautifyCode = assetToPreview?.beautify;
                     const cleanRegexp = asset.cleanRegexp ?? c.cleanRegexp;
-                    if (asset.inbuild === false && !assetToPreview)
-                        continue;
 
                     let type = asset.type ?? path.parse(fullPath).ext.slice(1);
                     let name = asset.name ?? path.parse(fullPath).name.replace(/[^a-zA-Z0-9]/g, "");
@@ -459,6 +464,7 @@ async function build(root, config, appRoot, assetToPreview) {
             }
 
             let findKeys = (content, globalVar, keys) => {
+                console.info("processingKeys")
                 let sortedKeys = keys.sort((a, b) => b.length - a.length).map(x => escapeRegex(x));
                 let reg = new RegExp(`${globalVar}[.-]keys[.-](${sortedKeys.join("|")})`, "gi");
                 let m = undefined;
