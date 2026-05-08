@@ -484,17 +484,21 @@ async function build(root, config, appRoot, assetToPreview) {
                 let ___keysUsed = item.___keys;
                 let globalVar = item.___globalVar;
                 let compress = item.___compress;
+                let filesSettings = {};
                 delete item.___format;
                 delete item.___indent;
                 delete item.___keys;
                 delete item.___globalVar;
-                let filesSettings = {};
                 for (let key in item) {
-                    filesSettings[key] = {
-                        funcs: item[key]["___funcs"]
+                    if (typeof item[key] == "object" && "___funcs" in item[key]) {
+                        filesSettings[key] = {
+                            funcs: item[key]["___funcs"]
+                        }
+                        delete item[key]["___funcs"];
                     }
-                    delete item[key]["___funcs"];
                 }
+
+
 
                 const externalData = { ___keysUsed }
                 const outputPath = join(root, p);
