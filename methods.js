@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const CleanCSS = require('clean-css');
 const { join, joinUrl } = require("./pathsHandler")
 const { toBase64 } = require("./image");
+const SqlFormatter = require("sql-formatter");
 
 const configFileName = "file-assets-linker.json";
 
@@ -20,28 +21,44 @@ function ensureDir(filePath) {
 }
 
 function beautify(type, content, options = {}) {
-    const defaultOptions = {
-        indent_size: 4,
-        space_in_empty_paren: true,
-        ...options
-    };
+    try {
+        const defaultOptions = {
+            indent_size: 4,
+            space_in_empty_paren: true,
+            ...options
+        };
 
-    switch (type) {
-        case "js":
-        case "javascript":
-            return beautifyLib.js(content, defaultOptions);
-        case "html":
-            return beautifyLib.html(content, defaultOptions);
-        case "css":
-            return beautifyLib.css(content, defaultOptions);
-        case "json":
-            return beautifyLib.js(content, {
-                ...defaultOptions,
-                brace_style: "expand"
-            });
-        default:
-            throw new Error(`Unsupported beautify type: ${type}`);
+        switch (type) {
+            case "js":
+            case "javascript":
+                return beautifyLib.js(content, defaultOptions);
+            case "html":
+                return beautifyLib.html(content, defaultOptions);
+            case "css":
+                return beautifyLib.css(content, defaultOptions);
+            case "json":
+                return beautifyLib.js(content, {
+                    ...defaultOptions,
+                    brace_style: "expand"
+                });
+            case "sql":
+            case "mysql":
+            case "postgresql":
+            case "sqlite":
+            case "tsql":
+            case "plsql":
+                return SqlFormatter.format(content, {
+                    language: type
+                });
+
+            default:
+                throw new Error(`Unsupported beautify type: ${type}`);
+        }
+    } catch (e) {
+        console.error("beautify error", e);
+        return content
     }
+
 }
 
 
@@ -93,6 +110,17 @@ async function minify(type, content) {
 
         case "json":
             return JSON.stringify(JSON.parse(content));
+        case "sql":
+        case "mysql":
+        case "postgresql":
+        case "sqlite":
+        case "tsql":
+        case "plsql":
+            return content
+                .replace(/--.*$/gm, "")       // remove line comments
+                .replace(/\/\*[\s\S]*?\*\//g, "") // remove block comments
+                .replace(/\s+/g, " ")
+                .trim();
 
         default:
             return content;
@@ -141,6 +169,7 @@ const cleanConfig = (config, root) => {
                     delete _as.cleanName;
                     delete _as.id;
                     delete _as.ext;
+                    delete _as.nExt;
                     _as.path = os.path;
                 }
 
@@ -156,6 +185,11 @@ const cleanConfig = (config, root) => {
 
 const cleanFileName = (name) => {
     return name.replace(/[^\w]|\d/gi, "");
+}
+
+let norExt = (ext) => {
+    if (["sql", "mysql", "postgresql", "sqlite", "tsql", "plsql"].includes(ext.toLowerCase())) return "sql";
+    return ext;
 }
 
 const getAssets = (root) => {
@@ -191,6 +225,7 @@ const getAssets = (root) => {
                 asset.id = asset.id ?? pathId(asset.path);
                 asset.ext = (asset.type ?? path.parse(fullPath).ext).replace(".", "").trim().toLowerCase();
                 asset.groupId = c.groupId;
+                asset.nExt = norExt(asset.ext);
                 asset.name = cleanFileName(asset.name ?? asset.cleanName);
             }
         }
@@ -417,7 +452,6 @@ async function build(root, config, appRoot, assetToPreview) {
                     files[output][name] = {
                         content: content,
                         ___funcs: funcs,
-
                     }
                 } catch (e) {
                     throw `Error on asset:${e.toString()} for file:${fullPath}`;
@@ -441,7 +475,6 @@ async function build(root, config, appRoot, assetToPreview) {
                 }, []);
             }
 
-
             for (let p in files) {
                 let item = files[p];
 
@@ -451,24 +484,25 @@ async function build(root, config, appRoot, assetToPreview) {
                 let ___keysUsed = item.___keys;
                 let globalVar = item.___globalVar;
                 let compress = item.___compress;
+                delete item.___format;
+                delete item.___indent;
+                delete item.___keys;
+                delete item.___globalVar;
                 let filesSettings = {};
                 for (let key in item) {
                     filesSettings[key] = {
                         funcs: item[key]["___funcs"]
                     }
-
                     delete item[key]["___funcs"];
                 }
 
                 const externalData = { ___keysUsed }
                 const outputPath = join(root, p);
                 const isTs = format != "commonjs" && outputPath.endsWith("ts");
-                delete item.___format;
-                delete item.___indent;
-                delete item.___keys;
-                delete item.___globalVar;
+
 
                 let data = `
+                ${isTs ? "// @ts-nocheck\n" : ""}
                 /** 
                 ** File created by files-assets-linker-editor 
                 ** config: ${join(root, configFileName)}

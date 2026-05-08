@@ -189,7 +189,7 @@ async function openEditor(context, configFileUrl) {
         }
 
         if (msg.type == "format") {
-          let content = beautify(msg.ext, msg.content);
+          let content = beautify(msg.nExt ?? msg.ext, msg.content);
           panel.webview.postMessage({ ...msg, content: content });
         }
 

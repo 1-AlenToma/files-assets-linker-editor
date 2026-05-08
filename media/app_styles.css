@@ -31,6 +31,7 @@ body {
     padding: 10px;
     overflow: hidden;
     position: relative;
+    padding-right: 0;
 }
 
 #sidebar .panel {
@@ -224,8 +225,9 @@ input:not([type="checkbox"]) {
     color: var(--primary-text-color);
     text-overflow: ellipsis;
     white-space: nowrap;
-    width: 95%;
+    width: 100%;
     overflow: hidden;
+    padding: 3px;
 }
 
 #list li.file:hover {
@@ -476,10 +478,16 @@ header button {
     color: #f1bb06;
 }
 
+.sql::before {
+    content: "⌨" !important;
+    color: #c1d6f5;
+}
+
 .json::before,
 .html::before,
 .css::before,
-.js::before {
+.js::before,
+.sql::before {
     display: inline-block;
     padding-right: 5px;
     font-size: 11px;

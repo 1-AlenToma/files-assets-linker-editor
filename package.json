@@ -3,7 +3,7 @@
   "displayName": "Assets Linker (Monaco UI)",
   "description": "Link external HTML, CSS, JS assets into your project",
   "publisher": "AlenToma",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "repository": "https://github.com/1-AlenToma/files-assets-linker-editor",
   "engines": {
     "vscode": "^1.80.0"
@@ -60,6 +60,7 @@
     "express": "^5.2.1",
     "html-minifier-terser": "^7.2.0",
     "js-beautify": "^1.15.4",
-    "lightningcss": "^1.32.0"
+    "lightningcss": "^1.32.0",
+    "sql-formatter": "^15.7.3"
   }
 }

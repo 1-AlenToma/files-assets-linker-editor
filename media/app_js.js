@@ -16,6 +16,9 @@ let getKey = (key) => {
         return `"${key}"`;
     return key;
 }
+
+
+
 function buildTree(props, root) {
     const tree = {};
 
@@ -60,11 +63,11 @@ function fileLoader(asset, globalVar) {
     let g = config.find(x => x.groupId == asset.groupId);
     let loader = {
         js: [
-            ["loadFiles(", `${globalVar}.loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`],
+            ["loadFiles(", `${globalVar}.loadFiles:(...files:(${g.assets.filter(x => x.nExt == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`],
             ["funMaps(", `${globalVar}.funMaps:(...funcNames) => void`]
         ],
         ts: [
-            `loadFiles:(...files:(${g.assets.filter(x => x.ext == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`,
+            `loadFiles:(...files:(${g.assets.filter(x => x.nExt == "js" && x.id !== asset.id).map(x => `'${x.name}'`).join("|")})[]) => void`,
             `funcMaps:(...funcNames:string[]) => void`
         ],
     };
@@ -79,7 +82,7 @@ function fileLoaderProps(asset, globalVar, type) {
         insertText: `--${globalVar}-loadFiles(`,
         loader: true
     }]
-    d.push(...g.assets.filter(x => x.ext == type && x.id !== asset.id).map(x => {
+    d.push(...g.assets.filter(x => x.nExt == type && x.id !== asset.id).map(x => {
         return {
             label: `--${globalVar}-${type}File-${x.name}`,
             kind: monaco.languages.CompletionItemKind.Variable,
@@ -101,6 +104,7 @@ function clearLibs() {
 const assignAssetKeys = (idOrAsset, content) => {
     let asset = typeof idOrAsset != "object" ? assetById(idOrAsset) : idOrAsset;
     clearLibs();
+
     let globalVar = config.find(x => x.groupId == asset.groupId).globalVar.trim().replace(/ /g, "_");
     function buildCssVars(content) {
         const data = content;
@@ -156,10 +160,12 @@ const assignAssetKeys = (idOrAsset, content) => {
         ${treeToTs(buildTree(props, globalVar), 4)}
         ${_fileLoader.ts.join(";\n")}
     }`;
-    if (asset.ext == "js") {
+    if (asset.nExt == "js") {
         // log(jsContent)
         externalKLib.push(monaco.languages.typescript.javascriptDefaults.addExtraLib(jsContent, `fileKey${asset.id}s.d.ts`))
     }
+
+
 
     const getType = (model, position, type) => {
         try {
@@ -176,7 +182,7 @@ const assignAssetKeys = (idOrAsset, content) => {
     }
 
 
-    if (asset.ext == "css" || asset.ext == "html") {
+    if (asset.nExt == "css" || asset.nExt == "html" || asset.nExt == "sql") {
         function isInsideCssBlock(model, position, type) {
             try {
                 if (!type)
@@ -207,8 +213,9 @@ const assignAssetKeys = (idOrAsset, content) => {
                         endColumn: position.column
                     });
 
-                    const insideScript =
-                        lang === "html" && getType(model, position, "script");
+                    const insideScript = lang === "html" && getType(model, position, "script");
+
+                    const insideSql = lang == "sql";
 
                     const insideStyle =
                         lang === "html" && getType(model, position, "style");
@@ -219,7 +226,7 @@ const assignAssetKeys = (idOrAsset, content) => {
                     let insideFileLoader = insideScript || isInsideCssBlock(model, position, true);
                     let insideCssBlockLoader = insideScript || (!insideCssBlock && insideFileLoader);
 
-                    if (insideScript) {
+                    if (insideScript || insideSql) {
                         let item = {
                             suggestions: [
                                 ...props.map(p => ({
@@ -289,6 +296,8 @@ const assignAssetKeys = (idOrAsset, content) => {
         externalKLib.push(monaco.languages.registerCompletionItemProvider("css", { ...provider }));
 
         externalKLib.push(monaco.languages.registerCompletionItemProvider("html", { ...provider }));
+
+        externalKLib.push(monaco.languages.registerCompletionItemProvider("sql", { ...provider }));
     }
 
 }
@@ -445,7 +454,7 @@ function createTab(id) {
     // button
     const btn = document.createElement("div");
     btn.className = "tab-btn";
-    btn.innerHTML = `<span class="${asset.ext}">${asset.fileName || id}</span><a class="changed"></a><a class="close">x</a>`;
+    btn.innerHTML = `<span class="${asset.nExt}">${asset.fileName || id}</span><a class="changed"></a><a class="close">x</a>`;
     btn.setAttribute("title", asset.path || "");
 
     // panel
@@ -718,7 +727,7 @@ window.addEventListener('message', async event => {
     }
 
     if (msg.type == "filePreviewBuild") {
-        await setEditorValue(previewTextAreaId, msg.path, msg.data.content, msg.ext);
+        await setEditorValue(previewTextAreaId, msg.path, msg.data.content, msg.nExt);
         editors[previewTextAreaId]?.updateOptions({
             wordWrap: msg.wordWrap ? "on" : "off"
         });
@@ -824,7 +833,7 @@ function renderList() {
             if (child.type === "file") {
                 li.id = child.id;
                 li.classList.add("file")
-                li.classList.add(child.asset.ext);
+                li.classList.add(child.asset.nExt);
                 li.onclick = (e) => {
                     e.stopPropagation();
                     if (!tabs[child.asset.id]) {
@@ -949,11 +958,12 @@ function build() {
 
 
 function getLang(id, ext) {
-    ext = ext ?? assetById(id).ext;
+    ext = ext ?? assetById(id).nExt;
     if (ext.endsWith('js')) return 'javascript';
     if (ext.endsWith('css')) return 'css';
     if (ext.endsWith('html')) return 'html';
     if (ext.endsWith('json')) return 'json';
+    if (["sql", "mysql", "postgresql", "sqlite", "tsql", "plsql"].includes(ext.toLowerCase())) return "sql";
     return 'plaintext';
 }
 
@@ -1056,7 +1066,7 @@ function filePreview() {
             return;
 
         const asset = assetById(parseInt(selected));
-        getEditor(previewTextAreaId, getLang(previewTextAreaId, asset.ext), div.find(".editor")[0]);
+        getEditor(previewTextAreaId, getLang(previewTextAreaId, asset.nExt), div.find(".editor")[0]);
         vscode.postMessage({
             type: 'filePreview', ...asset,
             minify: div.find(".minify").hasClass("selected"),
@@ -1114,12 +1124,13 @@ window.addEventListener("load", () => {
     let _tabs = document.getElementById("tabs");
     let mainItem = document.querySelector(".mainItem");
     let startX, startWidth = 0;
+    const padding = 10;
 
     const pageCalc = () => {
         _tabs.style.width = (mainItem.clientWidth - sidebar.clientWidth) + "px";
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
-            window.appSettings.db.rightPanelWidth = sidebar.clientWidth - 20
+            window.appSettings.db.rightPanelWidth = sidebar.clientWidth - padding
             saveDbCahnges();
         }, 100);
     }
@@ -1131,7 +1142,7 @@ window.addEventListener("load", () => {
     })
     document.querySelector(".panel").addEventListener("mousedown", function (e) {
         startX = e.clientX;
-        startWidth = sidebar.offsetWidth - 20;
+        startWidth = sidebar.offsetWidth - padding;
         resizing = true;
     });
 
