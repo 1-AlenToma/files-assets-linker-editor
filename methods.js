@@ -290,7 +290,7 @@ let processContent = async (asset, c, root) => {
     let content = readFile(fullPath);
     console.info("processing", content.length, content.replace)
     const checkLoadFiles = async (fileContent) => {
-        console.info("checkLoadFiles",fileContent.length)
+        console.info("checkLoadFiles", fileContent.length)
         let reg = new RegExp(`${c.globalVar}\\.loadFiles\\((.*?)\\)\\s*\\;?`, "gi");
         fileContent = await replaceAsync(fileContent, reg, async (_, files) => {
             let parsed = JSON.parse(`[${files}]`);
@@ -562,7 +562,7 @@ async function build(root, config, appRoot, assetToPreview) {
                     );
                     data += append(`\ntype IServiceView = {injectJavaScript:(js:string) => void; }`)
                     data += append("\ntype BuilderFn = <T extends IFileNames>(fileKey: T) => IBuilder<T>;");
-                    data += append(`\ntype IFuncMapper<T extends IFileNames> = { exec:(method:FileKeyMap[T]["mappedMethods"]  | string & {}, ...args:any[]) => IFuncMapper<T>; execWithTimer:(method:FileKeyMap[T]["mappedMethods"]  | string & {}, ...args:any[]) => IFuncMapper<T>; clearTimer:() => IFuncMapper<T>; script:(js:string) => IFuncMapper<T>; }`)
+                    data += append(`\ntype IFuncMapper<T extends IFileNames> = { exec:(method:FileKeyMap[T]["mappedMethods"]  | string & {}, ...args:any[]) => IFuncMapper<T>; execWithTimer:(method:FileKeyMap[T]["mappedMethods"]  | string & {}, ...args:any[]) => IFuncMapper<T>; clearTimer:() => IFuncMapper<T>; script:(js:string) => IFuncMapper<T>; postMessage:(msg:string) => IFuncMapper<T>; webView:<W>()=> W; }`)
                     data += append(`\ntype IFuncMapperFn = <T extends IFileNames>(service: IServiceView)=> IFuncMapper<T>;`)
 
                 } else {

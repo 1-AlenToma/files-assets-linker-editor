@@ -22,7 +22,7 @@ class FuncMapper {
             }
             else if (args.length > 0)
                 throw "self Callable function cant have args, try using script instead";
-             let func = `try{${method}}catch(e){console.warn("exec could not be executed",e);}\ntrue;`;
+            let func = `try{${method}}catch(e){console.warn("exec could not be executed",e);}\ntrue;`;
             this.#service.injectJavaScript?.(func);
         } catch (e) {
             console.error("exec could not execute method", method, e);
@@ -39,6 +39,19 @@ class FuncMapper {
             console.error("script could not be executed", js, e);
         }
         return this;
+    }
+
+    postMessage(msg) {
+        try {
+            this.#service.postMessage?.(msg);
+        } catch (e) {
+            console.error(e);
+        }
+        return this;
+    }
+
+    webView(){
+        return this.#service;
     }
 
     clearTimer() {

@@ -29,7 +29,6 @@ class DataBase {
     saveChanges() {
         fs.writeFileSync(this.databasePath, JSON.stringify(this, undefined, 2), "utf8");
         return this;
-
     }
 }
 
